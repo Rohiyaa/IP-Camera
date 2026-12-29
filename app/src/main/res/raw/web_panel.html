@@ -449,6 +449,28 @@
             transform: scale(0.985);
         }
 
+        .btn-talk-toggle {
+            width: 100%;
+            min-height: 44px;
+            margin-top: 8px;
+            font-size: 0.88rem;
+            background: rgba(59, 130, 246, 0.14);
+            color: #93c5fd;
+            border-color: rgba(59, 130, 246, 0.35);
+        }
+
+        .btn-talk-toggle:hover:not(:disabled) {
+            background: rgba(59, 130, 246, 0.24);
+            border-color: rgba(59, 130, 246, 0.55);
+        }
+
+        .btn-talk-toggle.active {
+            color: #ffffff;
+            background: linear-gradient(135deg, #dc2626, #ef4444);
+            border-color: rgba(239, 68, 68, 0.65);
+            box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.2), 0 8px 20px rgba(239, 68, 68, 0.3);
+        }
+
         select {
             background: #0b1120;
             color: var(--text-primary);
@@ -884,7 +906,7 @@
                     <!-- Push-to-Talk Zone -->
                     <div class="sub-label">
                         <span>Talk (Phone Speaker)</span>
-                        <span id="talkHintText" class="mono" style="font-size: 0.7rem; color: var(--text-muted);">HOLD</span>
+                        <span id="talkHintText" class="mono" style="font-size: 0.7rem; color: var(--text-muted);">HOLD / TAP</span>
                     </div>
                     <button id="talkBtn" class="btn btn-talk" type="button">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -893,6 +915,15 @@
                             <line x1="12" y1="19" x2="12" y2="22"/>
                         </svg>
                         <span id="talkBtnText">Hold to Talk</span>
+                    </button>
+                    <button id="talkToggleBtn" class="btn btn-talk-toggle" type="button" aria-pressed="false">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+                            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                            <line x1="12" y1="19" x2="12" y2="22"/>
+                            <circle cx="19" cy="5" r="2.5" fill="currentColor" stroke="none"/>
+                        </svg>
+                        <span id="talkToggleBtnText">Tap to Speak</span>
                     </button>
 
                     <div id="httpsNotice" class="https-notice">
@@ -1158,6 +1189,8 @@
 
         const talkBtn = document.getElementById('talkBtn');
         const talkBtnText = document.getElementById('talkBtnText');
+        const talkToggleBtn = document.getElementById('talkToggleBtn');
+        const talkToggleBtnText = document.getElementById('talkToggleBtnText');
         const talkHintText = document.getElementById('talkHintText');
         const talkRateSelect = document.getElementById('talkRateSelect');
         const muteBtn = document.getElementById('muteBtn');
@@ -1796,9 +1829,10 @@
             }
         }
 
-        // --- Adaptive Batched IMA-ADPCM Push-To-Talk ---
+        // --- Adaptive Batched IMA-ADPCM Push-To-Talk (Hold + Hands-Free Toggle) ---
         const PTT_MAX_QUEUE_PACKETS = 18; // ~1.15s ceiling at 64ms/packet (matches server jitter buffer)
         let isRecording = false;
+        let talkMode = 'idle'; // 'idle' | 'hold' | 'toggle'
         let pttSessionId = 0;
         let audioContext = null;
         let mediaStream = null;
@@ -1821,12 +1855,74 @@
             muteBtn.className = isSpeakerMuted ? 'btn btn-red-soft btn-block btn-sm' : 'btn btn-surface btn-block btn-sm';
         }
 
-        talkBtn.addEventListener('mousedown', startTalking);
-        talkBtn.addEventListener('mouseup', stopTalking);
-        talkBtn.addEventListener('mouseleave', stopTalking);
-        talkBtn.addEventListener('touchstart', (e) => { e.preventDefault(); startTalking(); });
-        talkBtn.addEventListener('touchend', (e) => { e.preventDefault(); stopTalking(); });
-        talkBtn.addEventListener('touchcancel', stopTalking);
+        function setTalkUi(state) {
+            if (state === 'hold') {
+                talkBtn.disabled = false;
+                talkBtn.classList.add('active');
+                talkBtnText.textContent = 'Speaking... Release to Stop';
+                talkToggleBtn.disabled = true;
+                talkToggleBtn.classList.remove('active');
+                talkToggleBtn.setAttribute('aria-pressed', 'false');
+                talkToggleBtnText.textContent = 'Tap to Speak';
+                talkHintText.textContent = 'ON AIR';
+                talkHintText.style.color = '#f87171';
+            } else if (state === 'toggle') {
+                talkBtn.disabled = true;
+                talkBtn.classList.remove('active');
+                talkBtnText.textContent = 'Hold to Talk';
+                talkToggleBtn.disabled = false;
+                talkToggleBtn.classList.add('active');
+                talkToggleBtn.setAttribute('aria-pressed', 'true');
+                talkToggleBtnText.textContent = 'Mic On — Tap to Stop';
+                talkHintText.textContent = 'LIVE · TAP';
+                talkHintText.style.color = '#f87171';
+            } else if (state === 'connecting-toggle') {
+                talkBtn.disabled = true;
+                talkBtn.classList.remove('active');
+                talkBtnText.textContent = 'Hold to Talk';
+                talkToggleBtn.disabled = false;
+                talkToggleBtn.classList.add('active');
+                talkToggleBtn.setAttribute('aria-pressed', 'true');
+                talkToggleBtnText.textContent = 'Starting Mic... Tap to Cancel';
+                talkHintText.textContent = 'STARTING';
+                talkHintText.style.color = '#fbbf24';
+            } else {
+                talkBtn.disabled = false;
+                talkBtn.classList.remove('active');
+                talkBtnText.textContent = 'Hold to Talk';
+                talkToggleBtn.disabled = false;
+                talkToggleBtn.classList.remove('active');
+                talkToggleBtn.setAttribute('aria-pressed', 'false');
+                talkToggleBtnText.textContent = 'Tap to Speak';
+                talkHintText.textContent = 'HOLD / TAP';
+                talkHintText.style.color = '#64748b';
+            }
+        }
+
+        function handleHoldStart() {
+            if (talkMode !== 'idle') return;
+            startTalking('hold');
+        }
+
+        function handleHoldEnd() {
+            if (talkMode !== 'hold') return;
+            stopTalking();
+        }
+
+        talkBtn.addEventListener('mousedown', handleHoldStart);
+        talkBtn.addEventListener('mouseup', handleHoldEnd);
+        talkBtn.addEventListener('mouseleave', handleHoldEnd);
+        talkBtn.addEventListener('touchstart', (e) => { e.preventDefault(); handleHoldStart(); });
+        talkBtn.addEventListener('touchend', (e) => { e.preventDefault(); handleHoldEnd(); });
+        talkBtn.addEventListener('touchcancel', handleHoldEnd);
+
+        talkToggleBtn.addEventListener('click', () => {
+            if (talkMode === 'toggle') {
+                stopTalking();
+            } else if (talkMode === 'idle') {
+                startTalking('toggle');
+            }
+        });
 
         function pushResampledToPtt(input, inputRate, targetRate, onSample) {
             if (inputRate <= targetRate) {
@@ -1934,14 +2030,20 @@
             }
         }
 
-        async function startTalking() {
-            if (isRecording) return;
+        async function startTalking(mode) {
+            if (isRecording || talkMode !== 'idle') return;
             if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
                 updateHttpsNotice();
                 showToast(currentHttpsPort > 0
                     ? 'Open HTTPS link below for microphone access'
                     : 'HTTPS server is still starting');
                 return;
+            }
+
+            const activeMode = mode === 'toggle' ? 'toggle' : 'hold';
+            talkMode = activeMode;
+            if (activeMode === 'toggle') {
+                setTalkUi('connecting-toggle');
             }
 
             const sessionId = ++pttSessionId;
@@ -1971,7 +2073,7 @@
                     audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
                 });
 
-                // User released Talk while permission prompt / mic warmup was pending
+                // User released or toggled off while permission prompt / mic warmup was pending
                 if (sessionId !== pttSessionId) {
                     stream.getTracks().forEach(track => track.stop());
                     if (audioContext === ctx) {
@@ -2014,13 +2116,12 @@
                 if (listenGainNode) listenGainNode.gain.value = 0;
 
                 isRecording = true;
-                talkBtn.classList.add('active');
-                talkBtnText.textContent = 'Speaking... Release to Stop';
-                talkHintText.textContent = 'ON AIR';
-                talkHintText.style.color = '#f87171';
+                setTalkUi(activeMode);
             } catch (err) {
                 if (sessionId === pttSessionId) {
+                    talkMode = 'idle';
                     cleanupPttAudioResources();
+                    setTalkUi('idle');
                     showToast('Microphone failed: ' + err.message);
                 }
             }
@@ -2028,15 +2129,13 @@
 
         function stopTalking() {
             const wasRecording = isRecording;
-            const wasPending = !isRecording && audioContext !== null;
+            const wasPending = !isRecording && (audioContext !== null || talkMode !== 'idle');
             pttSessionId++;
             if (!wasRecording && !wasPending) return;
 
             isRecording = false;
-            talkBtn.classList.remove('active');
-            talkBtnText.textContent = 'Hold to Talk';
-            talkHintText.textContent = 'HOLD';
-            talkHintText.style.color = '#64748b';
+            talkMode = 'idle';
+            setTalkUi('idle');
 
             if (listenGainNode) listenGainNode.gain.value = parseInt(volumeSlider.value, 10) / 100;
             cleanupPttAudioResources();
