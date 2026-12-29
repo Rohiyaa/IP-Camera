@@ -1796,15 +1796,24 @@
             }
         }
 
-        // --- Sequential IMA-ADPCM Push-To-Talk ---
+        // --- Adaptive Batched IMA-ADPCM Push-To-Talk ---
+        const PTT_MAX_QUEUE_PACKETS = 18; // ~1.15s ceiling at 64ms/packet (matches server jitter buffer)
         let isRecording = false;
+        let pttSessionId = 0;
         let audioContext = null;
         let mediaStream = null;
         let scriptProcessor = null;
-        let pttAccum = [];
+        let silentGainNode = null;
+        let pttBlockBuf = null;
+        let pttBlockLen = 0;
+        let pttResamplePos = 0;
+        let pttResampleSum = 0;
+        let pttResampleCount = 0;
         let pttStepIndex = 0;
         let pttUploadQueue = [];
         let pttUploading = false;
+        let pttFlushPending = false;
+        let pttUploadErrors = 0;
 
         function updateMuteButton(muted) {
             isSpeakerMuted = Boolean(muted);
@@ -1819,40 +1828,53 @@
         talkBtn.addEventListener('touchend', (e) => { e.preventDefault(); stopTalking(); });
         talkBtn.addEventListener('touchcancel', stopTalking);
 
-        function downsampleFloatToInt16(input, inputRate, targetRate) {
+        function pushResampledToPtt(input, inputRate, targetRate, onSample) {
             if (inputRate <= targetRate) {
-                const out = new Int16Array(input.length);
                 for (let i = 0; i < input.length; i++) {
                     const s = Math.max(-1, Math.min(1, input[i]));
-                    out[i] = s < 0 ? Math.round(s * 32768) : Math.round(s * 32767);
+                    onSample(s < 0 ? Math.round(s * 32768) : Math.round(s * 32767));
                 }
-                return out;
+                return;
             }
             const ratio = inputRate / targetRate;
-            const outLen = Math.floor(input.length / ratio);
-            const out = new Int16Array(outLen);
-            let offsetResult = 0;
-            let offsetBuffer = 0;
-            while (offsetResult < outLen) {
-                const nextOffsetBuffer = Math.min(input.length, Math.round((offsetResult + 1) * ratio));
-                let accum = 0;
-                let count = 0;
-                for (let i = offsetBuffer; i < nextOffsetBuffer; i++) {
-                    accum += input[i];
-                    count++;
+            for (let i = 0; i < input.length; i++) {
+                pttResampleSum += input[i];
+                pttResampleCount++;
+                pttResamplePos += 1;
+                if (pttResamplePos >= ratio) {
+                    const avg = pttResampleSum / pttResampleCount;
+                    const s = Math.max(-1, Math.min(1, avg));
+                    onSample(s < 0 ? Math.round(s * 32768) : Math.round(s * 32767));
+                    pttResampleSum = 0;
+                    pttResampleCount = 0;
+                    pttResamplePos -= ratio;
                 }
-                const avg = count > 0 ? (accum / count) : 0;
-                const s = Math.max(-1, Math.min(1, avg));
-                out[offsetResult] = s < 0 ? Math.round(s * 32768) : Math.round(s * 32767);
-                offsetResult++;
-                offsetBuffer = nextOffsetBuffer;
             }
-            return out;
         }
 
-        function enqueuePttPacket(packet) {
-            if (pttUploadQueue.length >= 4) pttUploadQueue.shift();
-            pttUploadQueue.push(packet);
+        function concatPackets(packets) {
+            if (packets.length === 1) return packets[0];
+            let total = 0;
+            for (let i = 0; i < packets.length; i++) total += packets[i].byteLength;
+            const merged = new Uint8Array(total);
+            let offset = 0;
+            for (let i = 0; i < packets.length; i++) {
+                merged.set(packets[i], offset);
+                offset += packets[i].byteLength;
+            }
+            return merged;
+        }
+
+        function enqueuePttPacket(packet, isEnd) {
+            if (packet) {
+                if (pttUploadQueue.length >= PTT_MAX_QUEUE_PACKETS) {
+                    pttUploadQueue.shift();
+                }
+                pttUploadQueue.push(packet);
+            }
+            if (isEnd) {
+                pttFlushPending = true;
+            }
             drainPttUploadQueue();
         }
 
@@ -1860,19 +1882,55 @@
             if (pttUploading) return;
             pttUploading = true;
             try {
-                while (pttUploadQueue.length > 0) {
-                    const packet = pttUploadQueue.shift();
-                    const res = await fetch('/audio/upload?codec=adpcm', {
+                while (pttUploadQueue.length > 0 || pttFlushPending) {
+                    const batch = pttUploadQueue.length > 0 ? pttUploadQueue.splice(0, pttUploadQueue.length) : [];
+                    const sendEnd = pttFlushPending && pttUploadQueue.length === 0;
+                    if (sendEnd) pttFlushPending = false;
+
+                    const url = '/audio/upload?codec=adpcm' + (sendEnd ? '&end=1' : '');
+                    const body = batch.length > 0 ? concatPackets(batch) : new Uint8Array(0);
+                    const res = await fetch(url, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/octet-stream' },
-                        body: packet
+                        body: body
                     });
-                    if (!res.ok) console.error('ADPCM audio upload failed', res.status);
+                    if (!res.ok) {
+                        pttUploadErrors++;
+                        if (sendEnd) pttFlushPending = true;
+                        console.error('ADPCM audio upload failed', res.status);
+                        if (pttUploadErrors >= 4) break;
+                    } else {
+                        pttUploadErrors = 0;
+                    }
                 }
             } catch (e) {
+                pttUploadErrors++;
                 console.error('Failed to upload audio packet', e);
             } finally {
                 pttUploading = false;
+                if ((pttUploadQueue.length > 0 || pttFlushPending) && pttUploadErrors < 4) {
+                    setTimeout(drainPttUploadQueue, 50);
+                }
+            }
+        }
+
+        function cleanupPttAudioResources() {
+            if (scriptProcessor) {
+                scriptProcessor.onaudioprocess = null;
+                scriptProcessor.disconnect();
+                scriptProcessor = null;
+            }
+            if (silentGainNode) {
+                silentGainNode.disconnect();
+                silentGainNode = null;
+            }
+            if (mediaStream) {
+                mediaStream.getTracks().forEach(track => track.stop());
+                mediaStream = null;
+            }
+            if (audioContext) {
+                audioContext.close().catch(() => {});
+                audioContext = null;
             }
         }
 
@@ -1885,37 +1943,73 @@
                     : 'HTTPS server is still starting');
                 return;
             }
+
+            const sessionId = ++pttSessionId;
             try {
                 const targetRate = parseInt(talkRateSelect.value, 10) || 16000;
-                const blockSamples = targetRate === 8000 ? 1024 : 2048;
-                pttAccum = [];
+                // 64 ms packets keep framing latency low while coalescing absorbs Tailscale RTT spikes
+                const blockSamples = targetRate === 8000 ? 512 : 1024;
+                pttBlockBuf = new Int16Array(blockSamples);
+                pttBlockLen = 0;
+                pttResamplePos = 0;
+                pttResampleSum = 0;
+                pttResampleCount = 0;
                 pttStepIndex = 0;
                 pttUploadQueue = [];
+                pttFlushPending = false;
+                pttUploadErrors = 0;
 
-                mediaStream = await navigator.mediaDevices.getUserMedia({
+                // Create and resume AudioContext synchronously inside user gesture
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                const ctx = new AudioCtx();
+                audioContext = ctx;
+                if (ctx.state === 'suspended') {
+                    ctx.resume().catch(() => {});
+                }
+
+                const stream = await navigator.mediaDevices.getUserMedia({
                     audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
                 });
-                const AudioCtx = window.AudioContext || window.webkitAudioContext;
-                audioContext = new AudioCtx();
-                const source = audioContext.createMediaStreamSource(mediaStream);
-                scriptProcessor = audioContext.createScriptProcessor(2048, 1, 1);
 
-                scriptProcessor.onaudioprocess = (e) => {
-                    if (!isRecording) return;
-                    const inputData = e.inputBuffer.getChannelData(0);
-                    const downsampled = downsampleFloatToInt16(inputData, audioContext.sampleRate, targetRate);
-                    for (let i = 0; i < downsampled.length; i++) pttAccum.push(downsampled[i]);
-                    while (pttAccum.length >= blockSamples) {
-                        const block = Int16Array.from(pttAccum.slice(0, blockSamples));
-                        pttAccum = pttAccum.slice(blockSamples);
-                        const encoded = encodeAdpcmPacket(block, targetRate, pttStepIndex);
-                        pttStepIndex = encoded.nextStepIndex;
-                        enqueuePttPacket(encoded.packet);
+                // User released Talk while permission prompt / mic warmup was pending
+                if (sessionId !== pttSessionId) {
+                    stream.getTracks().forEach(track => track.stop());
+                    if (audioContext === ctx) {
+                        ctx.close().catch(() => {});
+                        audioContext = null;
                     }
+                    return;
+                }
+
+                mediaStream = stream;
+                if (ctx.state === 'suspended') {
+                    await ctx.resume();
+                }
+
+                const source = ctx.createMediaStreamSource(stream);
+                const processor = ctx.createScriptProcessor(1024, 1, 1);
+                const zeroGain = ctx.createGain();
+                zeroGain.gain.value = 0;
+                scriptProcessor = processor;
+                silentGainNode = zeroGain;
+
+                processor.onaudioprocess = (e) => {
+                    if (!isRecording || sessionId !== pttSessionId) return;
+                    const inputData = e.inputBuffer.getChannelData(0);
+                    pushResampledToPtt(inputData, ctx.sampleRate, targetRate, (sample) => {
+                        pttBlockBuf[pttBlockLen++] = sample;
+                        if (pttBlockLen >= blockSamples) {
+                            const encoded = encodeAdpcmPacket(pttBlockBuf, targetRate, pttStepIndex);
+                            pttStepIndex = encoded.nextStepIndex;
+                            pttBlockLen = 0;
+                            enqueuePttPacket(encoded.packet, false);
+                        }
+                    });
                 };
 
-                source.connect(scriptProcessor);
-                scriptProcessor.connect(audioContext.destination);
+                source.connect(processor);
+                processor.connect(zeroGain);
+                zeroGain.connect(ctx.destination);
 
                 if (listenGainNode) listenGainNode.gain.value = 0;
 
@@ -1925,12 +2019,19 @@
                 talkHintText.textContent = 'ON AIR';
                 talkHintText.style.color = '#f87171';
             } catch (err) {
-                showToast('Microphone failed: ' + err.message);
+                if (sessionId === pttSessionId) {
+                    cleanupPttAudioResources();
+                    showToast('Microphone failed: ' + err.message);
+                }
             }
         }
 
         function stopTalking() {
-            if (!isRecording) return;
+            const wasRecording = isRecording;
+            const wasPending = !isRecording && audioContext !== null;
+            pttSessionId++;
+            if (!wasRecording && !wasPending) return;
+
             isRecording = false;
             talkBtn.classList.remove('active');
             talkBtnText.textContent = 'Hold to Talk';
@@ -1938,27 +2039,22 @@
             talkHintText.style.color = '#64748b';
 
             if (listenGainNode) listenGainNode.gain.value = parseInt(volumeSlider.value, 10) / 100;
-            if (scriptProcessor) {
-                scriptProcessor.disconnect();
-                scriptProcessor = null;
-            }
-            if (mediaStream) {
-                mediaStream.getTracks().forEach(track => track.stop());
-                mediaStream = null;
-            }
-            if (audioContext) {
-                audioContext.close().catch(() => {});
-                audioContext = null;
+            cleanupPttAudioResources();
+
+            if (!wasRecording) {
+                pttBlockLen = 0;
+                return;
             }
 
-            const remaining = pttAccum;
-            pttAccum = [];
-            if (remaining.length >= 16) {
+            let finalPacket = null;
+            if (pttBlockBuf && pttBlockLen >= 16) {
                 const targetRate = parseInt(talkRateSelect.value, 10) || 16000;
-                const encoded = encodeAdpcmPacket(Int16Array.from(remaining), targetRate, pttStepIndex);
+                const encoded = encodeAdpcmPacket(pttBlockBuf.subarray(0, pttBlockLen), targetRate, pttStepIndex);
                 pttStepIndex = encoded.nextStepIndex;
-                enqueuePttPacket(encoded.packet);
+                finalPacket = encoded.packet;
             }
+            pttBlockLen = 0;
+            enqueuePttPacket(finalPacket, true);
         }
 
         muteBtn.addEventListener('click', async () => {

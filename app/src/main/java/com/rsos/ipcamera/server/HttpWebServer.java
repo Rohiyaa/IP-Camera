@@ -50,8 +50,17 @@ public class HttpWebServer extends NanoHTTPD {
         try {
             finalAccept.setTcpNoDelay(true);
             finalAccept.setSendBufferSize(64 * 1024);
+            finalAccept.setReceiveBufferSize(64 * 1024);
         } catch (Exception ignored) {}
         return super.createClientHandler(finalAccept, inputStream);
+    }
+
+    @Override
+    protected boolean useGzipWhenAccepted(Response r) {
+        if (r != null && "identity".equalsIgnoreCase(r.getHeader("content-encoding"))) {
+            return false;
+        }
+        return super.useGzipWhenAccepted(r);
     }
 
     private final Context context;
@@ -524,71 +533,88 @@ public class HttpWebServer extends NanoHTTPD {
 
     private Response handleAudioUpload(IHTTPSession session) {
         try {
+            String endParam = getQueryParam(session, "end");
+            boolean isEnd = "1".equals(endParam) || "true".equalsIgnoreCase(endParam);
+
             String contentLengthHeader = session.getHeaders().get("content-length");
-            if (contentLengthHeader == null) {
+            int contentLength = 0;
+            if (contentLengthHeader != null) {
+                try {
+                    contentLength = Integer.parseInt(contentLengthHeader.trim());
+                } catch (NumberFormatException e) {
+                    Response response = newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "Invalid Content-Length header");
+                    response.addHeader("Connection", "close");
+                    return response;
+                }
+            } else if (!isEnd) {
                 Response response = newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "Missing Content-Length header");
                 response.addHeader("Connection", "close");
                 return response;
             }
-            int contentLength;
-            try {
-                contentLength = Integer.parseInt(contentLengthHeader.trim());
-            } catch (NumberFormatException e) {
-                Response response = newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "Invalid Content-Length header");
-                response.addHeader("Connection", "close");
-                return response;
-            }
-            if (contentLength <= 0 || contentLength > MAX_AUDIO_CHUNK_BYTES) {
+
+            if (contentLength < 0 || contentLength > MAX_AUDIO_CHUNK_BYTES || (contentLength == 0 && !isEnd)) {
                 Response response = newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "Audio chunk size out of range");
                 response.addHeader("Connection", "close");
                 return response;
             }
 
-            // Read raw binary bytes directly; NanoHTTPD's parseBody() decodes POST bodies as text.
-            byte[] payloadBytes = new byte[contentLength];
-            InputStream in = session.getInputStream();
-            int totalRead = 0;
-            while (totalRead < contentLength) {
-                int read = in.read(payloadBytes, totalRead, contentLength - totalRead);
-                if (read == -1) {
-                    throw new EOFException("Unexpected end of audio request body");
-                }
-                totalRead += read;
-            }
-
-            String codecParam = getQueryParam(session, "codec");
-            if ("adpcm".equalsIgnoreCase(codecParam)) {
-                ImaAdpcmCodec.DecodedPacket decoded = ImaAdpcmCodec.decodePacket(payloadBytes);
-                if (decoded == null) {
-                    Response response = newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "Invalid ADPCM packet");
-                    response.addHeader("Cache-Control", "no-store");
-                    return response;
-                }
-                AudioSpeakerEngine.getInstance().writePcmAudio(decoded.pcm16LittleEndian, decoded.sampleRate);
-            } else {
-                String sampleRateStr = getQueryParam(session, "samplerate");
-                int sampleRate = 16000;
-                if (sampleRateStr != null) {
-                    try {
-                        int parsed = Integer.parseInt(sampleRateStr);
-                        if (parsed >= 8000 && parsed <= 48000) {
-                            sampleRate = parsed;
-                        }
-                    } catch (NumberFormatException ignored) {}
-                }
-
-                int alignedLength = payloadBytes.length & ~1;
-                if (alignedLength > 0) {
-                    if (alignedLength != payloadBytes.length) {
-                        byte[] aligned = new byte[alignedLength];
-                        System.arraycopy(payloadBytes, 0, aligned, 0, alignedLength);
-                        payloadBytes = aligned;
+            AudioSpeakerEngine speaker = AudioSpeakerEngine.getInstance();
+            if (contentLength > 0) {
+                // Read raw binary bytes directly; NanoHTTPD's parseBody() decodes POST bodies as text.
+                byte[] payloadBytes = new byte[contentLength];
+                InputStream in = session.getInputStream();
+                int totalRead = 0;
+                while (totalRead < contentLength) {
+                    int read = in.read(payloadBytes, totalRead, contentLength - totalRead);
+                    if (read == -1) {
+                        throw new EOFException("Unexpected end of audio request body");
                     }
-                    AudioSpeakerEngine.getInstance().writePcmAudio(payloadBytes, sampleRate);
+                    totalRead += read;
+                }
+
+                String codecParam = getQueryParam(session, "codec");
+                if ("adpcm".equalsIgnoreCase(codecParam)) {
+                    List<ImaAdpcmCodec.DecodedPacket> decodedPackets = ImaAdpcmCodec.decodePackets(payloadBytes);
+                    if (decodedPackets == null) {
+                        Response response = newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "Invalid ADPCM packet");
+                        response.addHeader("Cache-Control", "no-store");
+                        response.addHeader("Content-Encoding", "identity");
+                        return response;
+                    }
+                    for (ImaAdpcmCodec.DecodedPacket decoded : decodedPackets) {
+                        speaker.writePcmAudio(decoded.pcm16LittleEndian, decoded.sampleRate);
+                    }
+                } else {
+                    String sampleRateStr = getQueryParam(session, "samplerate");
+                    int sampleRate = 16000;
+                    if (sampleRateStr != null) {
+                        try {
+                            int parsed = Integer.parseInt(sampleRateStr);
+                            if (parsed >= 8000 && parsed <= 48000) {
+                                sampleRate = parsed;
+                            }
+                        } catch (NumberFormatException ignored) {}
+                    }
+
+                    int alignedLength = payloadBytes.length & ~1;
+                    if (alignedLength > 0) {
+                        if (alignedLength != payloadBytes.length) {
+                            byte[] aligned = new byte[alignedLength];
+                            System.arraycopy(payloadBytes, 0, aligned, 0, alignedLength);
+                            payloadBytes = aligned;
+                        }
+                        speaker.writePcmAudio(payloadBytes, sampleRate);
+                    }
                 }
             }
+
+            if (isEnd) {
+                speaker.flush();
+            }
+
             Response response = newFixedLengthResponse(Response.Status.OK, "application/json", "{\"status\":\"ok\"}");
             response.addHeader("Cache-Control", "no-store");
+            response.addHeader("Content-Encoding", "identity");
             return response;
         } catch (Exception e) {
             Log.e(TAG, "Audio upload handling error", e);
