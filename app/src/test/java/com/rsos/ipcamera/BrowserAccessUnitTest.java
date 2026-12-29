@@ -1,5 +1,6 @@
 package com.rsos.ipcamera;
 
+import com.rsos.ipcamera.audio.AudioSpeakerEngine;
 import com.rsos.ipcamera.audio.ImaAdpcmCodec;
 import com.rsos.ipcamera.camera.CameraManager;
 import com.rsos.ipcamera.security.LocalTlsCertificate;
@@ -149,6 +150,98 @@ public class BrowserAccessUnitTest {
 
         byte[] half = ImaAdpcmCodec.downsampleHalf(pcm, pcm.length);
         assertEquals(sampleCount, half.length); // half samples * 2 bytes
+    }
+
+    @Test
+    public void imaAdpcm_decodePacketsHandlesConcatenatedBatchAndRejectsTruncation() {
+        int sampleRate = 16000;
+        int samplesPerPacket = 1024;
+        byte[] pcm1 = new byte[samplesPerPacket * 2];
+        byte[] pcm2 = new byte[samplesPerPacket * 2];
+        for (int i = 0; i < samplesPerPacket; i++) {
+            int s1 = (int) Math.round(Math.sin(2.0 * Math.PI * 300.0 * i / sampleRate) * 10000.0);
+            int s2 = (int) Math.round(Math.sin(2.0 * Math.PI * 600.0 * i / sampleRate) * 10000.0);
+            pcm1[i * 2] = (byte) (s1 & 0xFF);
+            pcm1[i * 2 + 1] = (byte) ((s1 >> 8) & 0xFF);
+            pcm2[i * 2] = (byte) (s2 & 0xFF);
+            pcm2[i * 2 + 1] = (byte) ((s2 >> 8) & 0xFF);
+        }
+
+        ImaAdpcmCodec.EncodedPacket p1 = ImaAdpcmCodec.encodePacket(pcm1, pcm1.length, sampleRate, 0);
+        ImaAdpcmCodec.EncodedPacket p2 = ImaAdpcmCodec.encodePacket(pcm2, pcm2.length, sampleRate, p1.nextStepIndex);
+
+        byte[] batch = new byte[p1.data.length + p2.data.length];
+        System.arraycopy(p1.data, 0, batch, 0, p1.data.length);
+        System.arraycopy(p2.data, 0, batch, p1.data.length, p2.data.length);
+
+        List<ImaAdpcmCodec.DecodedPacket> decoded = ImaAdpcmCodec.decodePackets(batch);
+        assertNotNull(decoded);
+        assertEquals(2, decoded.size());
+        assertEquals(samplesPerPacket, decoded.get(0).sampleCount);
+        assertEquals(samplesPerPacket, decoded.get(1).sampleCount);
+        assertEquals(sampleRate, decoded.get(0).sampleRate);
+        assertEquals(sampleRate, decoded.get(1).sampleRate);
+
+        byte[] truncated = Arrays.copyOf(batch, batch.length - 5);
+        assertEquals(null, ImaAdpcmCodec.decodePackets(truncated));
+        assertEquals(null, ImaAdpcmCodec.decodePackets(new byte[0]));
+    }
+
+    @Test
+    public void speakerJitterBuffer_prebuffersFlushesShortClipsAndAdaptsOnUnderrun() {
+        AudioSpeakerEngine.JitterBuffer jb = new AudioSpeakerEngine.JitterBuffer(16000);
+        short[] out = new short[320]; // 20 ms chunk at 16 kHz
+
+        // Push 128 ms (2048 samples): below 240 ms prebuffer, should hold before playing
+        byte[] chunk128ms = new byte[2048 * 2];
+        for (int i = 0; i < 2048; i++) {
+            short v = 12000;
+            chunk128ms[i * 2] = (byte) (v & 0xFF);
+            chunk128ms[i * 2 + 1] = (byte) ((v >> 8) & 0xFF);
+        }
+        jb.pushPcm16Le(chunk128ms, 16000, 1000L);
+        assertEquals(0, jb.pull(out, out.length, 1050L));
+        assertFalse(jb.isPlaying());
+
+        // Push another 128 ms (total 256 ms >= 240 ms): should start playing smoothly
+        jb.pushPcm16Le(chunk128ms, 16000, 1128L);
+        int read = jb.pull(out, out.length, 1130L);
+        assertEquals(320, read);
+        assertTrue(jb.isPlaying());
+        // First sample should fade in from 0 rather than jumping straight to 12000
+        assertEquals(0, out[0]);
+        assertTrue(out[out.length - 1] > 10000);
+
+        // Drain all buffered audio without flush -> triggers underrun & bumps prebuffer margin
+        int guard = 0;
+        while (jb.isPlaying() && guard < 30) {
+            jb.pull(out, out.length, 1200L + guard * 20L);
+            guard++;
+        }
+        assertEquals(1, jb.getUnderrunCount());
+        assertEquals(AudioSpeakerEngine.JitterBuffer.BASE_PREBUFFER_MS + AudioSpeakerEngine.JitterBuffer.PREBUFFER_STEP_MS,
+                jb.getEffectivePrebufferMs());
+
+        // Short utterance (< prebuffer) plays immediately when flush() is signaled
+        jb.pushPcm16Le(chunk128ms, 16000, 1500L);
+        assertEquals(0, jb.pull(out, out.length, 1510L));
+        jb.requestFlush();
+        assertEquals(320, jb.pull(out, out.length, 1520L));
+        assertTrue(jb.isPlaying());
+
+        // Timeout flush also prevents short utterances from staying stuck if end signal is lost
+        jb.clear();
+        jb.pushPcm16Le(chunk128ms, 16000, 3500L);
+        assertEquals(0, jb.pull(out, out.length, 3600L));
+        assertEquals(320, jb.pull(out, out.length, 3500L + AudioSpeakerEngine.JitterBuffer.WAIT_FLUSH_TIMEOUT_MS));
+
+        // Overflow trims oldest audio to keep latency bounded
+        jb.clear();
+        for (int i = 0; i < 15; i++) {
+            jb.pushPcm16Le(chunk128ms, 16000, 5000L + i * 10L); // ~1920 ms pushed
+        }
+        assertTrue("Expected jitter buffer to stay bounded, got " + jb.getBufferedSamples(),
+                jb.getBufferedSamples() <= (16000 * AudioSpeakerEngine.JitterBuffer.MAX_BUFFERED_MS) / 1000);
     }
 
     @Test
