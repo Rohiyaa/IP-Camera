@@ -1,0 +1,2099 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IP Camera Console</title>
+    <style>
+        :root {
+            --bg-base: #090d16;
+            --bg-card: rgba(17, 24, 39, 0.92);
+            --bg-surface: #162033;
+            --bg-surface-hover: #1e2b44;
+            --border: rgba(148, 163, 184, 0.14);
+            --border-strong: rgba(148, 163, 184, 0.24);
+            --text-primary: #f1f5f9;
+            --text-secondary: #94a3b8;
+            --text-muted: #64748b;
+            --primary: #3b82f6;
+            --primary-hover: #2563eb;
+            --primary-soft: rgba(59, 130, 246, 0.14);
+            --green: #10b981;
+            --green-hover: #059669;
+            --green-soft: rgba(16, 185, 129, 0.14);
+            --amber: #f59e0b;
+            --amber-soft: rgba(245, 158, 11, 0.13);
+            --red: #ef4444;
+            --red-hover: #dc2626;
+            --red-soft: rgba(239, 68, 68, 0.14);
+            --radius-lg: 16px;
+            --radius-md: 11px;
+            --radius-sm: 8px;
+            --shadow: 0 18px 40px rgba(0, 0, 0, 0.38);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-base);
+            background-image:
+                radial-gradient(900px 480px at 8% -6%, rgba(59, 130, 246, 0.12), transparent 60%),
+                radial-gradient(760px 420px at 95% -4%, rgba(16, 185, 129, 0.08), transparent 58%);
+            color: var(--text-primary);
+            min-height: 100vh;
+            padding: 18px;
+            line-height: 1.45;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        .app-shell {
+            max-width: 1360px;
+            margin: 0 auto;
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+        }
+
+        /* Header */
+        .topbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 14px;
+            padding: 14px 18px;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-lg);
+            box-shadow: var(--shadow);
+            backdrop-filter: blur(12px);
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .brand-icon {
+            width: 40px;
+            height: 40px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, rgba(59, 130, 246, 0.25), rgba(16, 185, 129, 0.18));
+            border: 1px solid rgba(59, 130, 246, 0.35);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #93c5fd;
+            flex-shrink: 0;
+        }
+
+        .brand-title {
+            font-size: 1.12rem;
+            font-weight: 700;
+            letter-spacing: -0.015em;
+            line-height: 1.2;
+        }
+
+        .brand-subtitle {
+            font-size: 0.78rem;
+            color: var(--text-secondary);
+        }
+
+        .pill-group {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 5px 11px;
+            border-radius: 9999px;
+            font-size: 0.77rem;
+            font-weight: 600;
+            border: 1px solid var(--border);
+            background: var(--bg-surface);
+            color: var(--text-secondary);
+            white-space: nowrap;
+        }
+
+        .pill-green {
+            background: var(--green-soft);
+            color: #6ee7b7;
+            border-color: rgba(16, 185, 129, 0.35);
+        }
+
+        .pill-blue {
+            background: var(--primary-soft);
+            color: #93c5fd;
+            border-color: rgba(59, 130, 246, 0.35);
+        }
+
+        .pill-amber {
+            background: var(--amber-soft);
+            color: #fcd34d;
+            border-color: rgba(245, 158, 11, 0.35);
+        }
+
+        .pill-red {
+            background: var(--red-soft);
+            color: #fca5a5;
+            border-color: rgba(239, 68, 68, 0.35);
+        }
+
+        .dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: currentColor;
+            display: inline-block;
+            flex-shrink: 0;
+        }
+
+        .dot-pulse {
+            animation: pulse 1.8s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.45; transform: scale(0.82); }
+        }
+
+        /* Main Workspace Grid */
+        .workspace-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) 360px;
+            gap: 18px;
+            align-items: start;
+        }
+
+        @media (max-width: 1024px) {
+            .workspace-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-lg);
+            box-shadow: var(--shadow);
+            overflow: hidden;
+        }
+
+        .card-pad {
+            padding: 18px;
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 14px;
+            flex-wrap: wrap;
+        }
+
+        .card-heading {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.96rem;
+            font-weight: 650;
+            color: var(--text-primary);
+            letter-spacing: -0.01em;
+        }
+
+        .card-heading svg {
+            color: var(--text-secondary);
+        }
+
+        /* Video Stage */
+        .video-stage {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 16 / 10;
+            min-height: 280px;
+            max-height: 68vh;
+            background: #04060b;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+
+        .video-stage:fullscreen {
+            max-height: 100vh;
+            width: 100vw;
+            height: 100vh;
+            border-radius: 0;
+        }
+
+        .video-stage canvas,
+        .video-stage img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            display: block;
+        }
+
+        /* Subtle viewfinder corners */
+        .vf-corner {
+            position: absolute;
+            width: 18px;
+            height: 18px;
+            border-color: rgba(255, 255, 255, 0.2);
+            border-style: solid;
+            pointer-events: none;
+        }
+        .vf-tl { top: 14px; left: 14px; border-width: 2px 0 0 2px; border-radius: 4px 0 0 0; }
+        .vf-tr { top: 14px; right: 14px; border-width: 2px 2px 0 0; border-radius: 0 4px 0 0; }
+        .vf-bl { bottom: 14px; left: 14px; border-width: 0 0 2px 2px; border-radius: 0 0 0 4px; }
+        .vf-br { bottom: 14px; right: 14px; border-width: 0 2px 2px 0; border-radius: 0 0 4px 0; }
+
+        .hud-row {
+            position: absolute;
+            top: 14px;
+            left: 14px;
+            right: 14px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            pointer-events: none;
+            z-index: 2;
+        }
+
+        .hud-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            padding: 5px 11px;
+            border-radius: 9999px;
+            background: rgba(9, 13, 22, 0.72);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            backdrop-filter: blur(8px);
+            font-size: 0.76rem;
+            font-weight: 600;
+            color: #e2e8f0;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .stream-overlay {
+            position: absolute;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+            padding: 20px 26px;
+            border-radius: 14px;
+            background: rgba(15, 23, 42, 0.88);
+            border: 1px solid var(--border-strong);
+            backdrop-filter: blur(10px);
+            text-align: center;
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+            z-index: 3;
+        }
+
+        .stream-overlay svg {
+            color: var(--text-muted);
+        }
+
+        /* Video Toolbar */
+        .video-toolbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            padding: 13px 16px;
+            background: rgba(12, 18, 30, 0.9);
+            border-top: 1px solid var(--border);
+        }
+
+        .toolbar-group {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .field-label {
+            font-size: 0.78rem;
+            color: var(--text-secondary);
+            font-weight: 500;
+        }
+
+        .active-tier-pill {
+            font-size: 0.74rem;
+            font-weight: 600;
+            padding: 4px 9px;
+            border-radius: 9999px;
+            background: rgba(148, 163, 184, 0.1);
+            border: 1px solid var(--border);
+            color: var(--text-secondary);
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Buttons & Inputs */
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            border: 1px solid transparent;
+            border-radius: var(--radius-md);
+            padding: 9px 14px;
+            font-size: 0.86rem;
+            font-weight: 600;
+            color: #fff;
+            background: var(--primary);
+            cursor: pointer;
+            transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.12s ease, opacity 0.16s ease;
+            text-decoration: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        .btn:hover:not(:disabled) {
+            background: var(--primary-hover);
+        }
+
+        .btn:active:not(:disabled) {
+            transform: scale(0.98);
+        }
+
+        .btn:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+        }
+
+        .btn-sm {
+            padding: 7px 11px;
+            font-size: 0.8rem;
+            border-radius: var(--radius-sm);
+        }
+
+        .btn-icon {
+            padding: 7px 9px;
+        }
+
+        .btn-surface {
+            background: var(--bg-surface);
+            color: var(--text-primary);
+            border-color: var(--border-strong);
+        }
+
+        .btn-surface:hover:not(:disabled) {
+            background: var(--bg-surface-hover);
+            border-color: rgba(148, 163, 184, 0.38);
+        }
+
+        .btn-green {
+            background: var(--green);
+        }
+
+        .btn-green:hover:not(:disabled) {
+            background: var(--green-hover);
+        }
+
+        .btn-red {
+            background: var(--red);
+        }
+
+        .btn-red:hover:not(:disabled) {
+            background: var(--red-hover);
+        }
+
+        .btn-red-soft {
+            background: var(--red-soft);
+            color: #fca5a5;
+            border-color: rgba(239, 68, 68, 0.35);
+        }
+
+        .btn-red-soft:hover:not(:disabled) {
+            background: rgba(239, 68, 68, 0.24);
+        }
+
+        .btn-block {
+            width: 100%;
+        }
+
+        .btn-talk {
+            width: 100%;
+            min-height: 58px;
+            font-size: 0.96rem;
+            background: linear-gradient(135deg, #059669, #10b981);
+            border-color: rgba(16, 185, 129, 0.45);
+            box-shadow: 0 8px 20px rgba(16, 185, 129, 0.2);
+        }
+
+        .btn-talk:hover:not(:disabled) {
+            background: linear-gradient(135deg, #047857, #059669);
+        }
+
+        .btn-talk.active {
+            background: linear-gradient(135deg, #dc2626, #ef4444);
+            border-color: rgba(239, 68, 68, 0.65);
+            box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.22), 0 8px 24px rgba(239, 68, 68, 0.35);
+            transform: scale(0.985);
+        }
+
+        select {
+            background: #0b1120;
+            color: var(--text-primary);
+            border: 1px solid var(--border-strong);
+            padding: 7px 10px;
+            border-radius: var(--radius-sm);
+            font-size: 0.82rem;
+            outline: none;
+            cursor: pointer;
+        }
+
+        select:focus {
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
+        }
+
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            flex: 1;
+            height: 6px;
+            border-radius: 9999px;
+            background: #0b1120;
+            border: 1px solid var(--border);
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: var(--primary);
+            border: 2px solid #dbeafe;
+            cursor: pointer;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+        }
+
+        input[type="range"]::-moz-range-thumb {
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: var(--primary);
+            border: 2px solid #dbeafe;
+            cursor: pointer;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+        }
+
+        /* Sidebar */
+        .rail {
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+        }
+
+        .section-divider {
+            height: 1px;
+            background: var(--border);
+            margin: 16px 0;
+        }
+
+        .sub-label {
+            font-size: 0.72rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--text-muted);
+            margin-bottom: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-top: 10px;
+        }
+
+        .row-between {
+            justify-content: space-between;
+        }
+
+        .level-meter {
+            width: 100%;
+            height: 8px;
+            border-radius: 9999px;
+            background: #0b1120;
+            border: 1px solid var(--border);
+            overflow: hidden;
+            margin-top: 10px;
+        }
+
+        .level-bar {
+            width: 0%;
+            height: 100%;
+            background: linear-gradient(90deg, #10b981 0%, #22c55e 45%, #f59e0b 78%, #ef4444 100%);
+            border-radius: 9999px;
+            transition: width 65ms linear;
+        }
+
+        .status-caption {
+            font-size: 0.78rem;
+            color: var(--text-secondary);
+            margin-top: 8px;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .https-notice {
+            display: none;
+            flex-direction: column;
+            gap: 9px;
+            padding: 12px;
+            margin-top: 10px;
+            border-radius: var(--radius-md);
+            background: var(--amber-soft);
+            border: 1px solid rgba(245, 158, 11, 0.35);
+            color: #fde68a;
+            font-size: 0.8rem;
+            line-height: 1.45;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+
+        .stat-tile {
+            background: rgba(11, 17, 32, 0.75);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-md);
+            padding: 11px 12px;
+        }
+
+        .stat-label {
+            font-size: 0.71rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-muted);
+            font-weight: 600;
+        }
+
+        .stat-value {
+            font-size: 0.92rem;
+            font-weight: 700;
+            margin-top: 3px;
+            color: var(--text-primary);
+            font-variant-numeric: tabular-nums;
+        }
+
+        .hint-box {
+            margin-top: 12px;
+            padding: 11px 12px;
+            border-radius: var(--radius-md);
+            background: rgba(59, 130, 246, 0.08);
+            border: 1px solid rgba(59, 130, 246, 0.22);
+            color: #bfdbfe;
+            font-size: 0.79rem;
+            line-height: 1.45;
+            display: flex;
+            gap: 9px;
+            align-items: flex-start;
+        }
+
+        .hint-box svg {
+            flex-shrink: 0;
+            margin-top: 2px;
+            color: #60a5fa;
+        }
+
+        /* Sessions Table */
+        .table-wrap {
+            width: 100%;
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        th {
+            text-align: left;
+            font-size: 0.72rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-muted);
+            padding: 10px 12px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        td {
+            padding: 12px;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+            font-size: 0.87rem;
+            color: var(--text-primary);
+        }
+
+        tbody tr:last-child td {
+            border-bottom: none;
+        }
+
+        tbody tr:hover {
+            background: rgba(255, 255, 255, 0.025);
+        }
+
+        .mono {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 0.84rem;
+        }
+
+        .empty-state {
+            text-align: center;
+            color: var(--text-muted);
+            padding: 24px 12px;
+            font-size: 0.86rem;
+        }
+
+        /* Toast */
+        .toast {
+            position: fixed;
+            bottom: 22px;
+            left: 50%;
+            transform: translateX(-50%) translateY(18px);
+            background: rgba(15, 23, 42, 0.96);
+            color: var(--text-primary);
+            border: 1px solid var(--border-strong);
+            border-radius: 9999px;
+            padding: 9px 16px;
+            font-size: 0.82rem;
+            font-weight: 600;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s ease, transform 0.2s ease;
+            z-index: 50;
+        }
+
+        .toast.show {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+
+        @media (max-width: 640px) {
+            body {
+                padding: 10px;
+            }
+            .topbar {
+                padding: 12px 14px;
+            }
+            .video-stage {
+                aspect-ratio: 4 / 3;
+                min-height: 220px;
+            }
+            .video-toolbar {
+                padding: 10px 12px;
+            }
+            .card-pad {
+                padding: 14px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="app-shell">
+        <!-- Top Navigation Bar -->
+        <header class="topbar">
+            <div class="brand">
+                <div class="brand-icon" aria-hidden="true">
+                    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/>
+                        <circle cx="12" cy="13" r="3"/>
+                    </svg>
+                </div>
+                <div>
+                    <div class="brand-title">Android IP Camera</div>
+                    <div class="brand-subtitle">Private LAN &amp; Tailscale Live Console</div>
+                </div>
+            </div>
+            <div class="pill-group">
+                <span id="liveStatusPill" class="pill pill-amber"><span class="dot dot-pulse"></span>Connecting</span>
+                <span id="lanBadge" class="pill pill-green">LAN mode</span>
+                <span id="protoBadge" class="pill pill-blue">HTTP</span>
+                <span id="authStatus" class="pill">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                    <span id="authUserText">Authenticated</span>
+                </span>
+            </div>
+        </header>
+
+        <!-- Primary Workspace -->
+        <div class="workspace-grid">
+            <!-- Hero Video Card -->
+            <section class="card">
+                <div id="videoStage" class="video-stage">
+                    <canvas id="videoCanvas"></canvas>
+                    <img id="fallbackImg" alt="Live Camera Stream" style="display: none;">
+
+                    <span class="vf-corner vf-tl"></span>
+                    <span class="vf-corner vf-tr"></span>
+                    <span class="vf-corner vf-bl"></span>
+                    <span class="vf-corner vf-br"></span>
+
+                    <div class="hud-row">
+                        <div class="hud-pill">
+                            <span id="hudDot" class="dot dot-pulse" style="color: var(--amber);"></span>
+                            <span id="cameraLabel">FRONT</span>
+                            <span style="opacity: 0.35;">|</span>
+                            <span id="hudQualityText">Balanced 360p</span>
+                        </div>
+                        <div id="fpsBadge" class="hud-pill" style="color: #fde68a;">Connecting...</div>
+                    </div>
+
+                    <div id="videoOverlay" class="stream-overlay">
+                        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/>
+                            <rect x="2" y="6" width="14" height="12" rx="2"/>
+                            <line x1="2" y1="2" x2="22" y2="22"/>
+                        </svg>
+                        <div>Video paused — audio-only mode saves data</div>
+                        <button class="btn btn-sm btn-green" type="button" onclick="setVideoEnabled(true)">Resume Video</button>
+                    </div>
+                </div>
+
+                <div class="video-toolbar">
+                    <div class="toolbar-group">
+                        <label class="field-label" for="qualitySelect">Quality</label>
+                        <select id="qualitySelect">
+                            <option value="auto" selected>Auto (Tailscale)</option>
+                            <option value="eco">Eco 240p · 8 fps</option>
+                            <option value="balanced">Balanced 360p · 12 fps</option>
+                            <option value="smooth">Smooth 480p · 18 fps</option>
+                            <option value="hd">HD 720p · 15 fps</option>
+                        </select>
+                        <span id="activeQualityLabel" class="active-tier-pill">Balanced 360p · 12 fps</span>
+                    </div>
+
+                    <div class="toolbar-group">
+                        <button id="switchCameraBtn" class="btn btn-sm btn-surface" type="button" title="Switch camera lens">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/>
+                                <path d="M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5"/>
+                                <circle cx="12" cy="12" r="3"/>
+                                <path d="m18 22-3-3 3-3"/>
+                                <path d="m6 2 3 3-3 3"/>
+                            </svg>
+                            <span id="switchCameraText">Switch to Main</span>
+                        </button>
+                        <button id="snapshotBtn" class="btn btn-sm btn-surface btn-icon" type="button" title="Save snapshot" aria-label="Save snapshot">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                                <polyline points="7 10 12 15 17 10"/>
+                                <line x1="12" y1="15" x2="12" y2="3"/>
+                            </svg>
+                        </button>
+                        <button id="toggleVideoBtn" class="btn btn-sm btn-surface" type="button" title="Pause or resume video">
+                            <svg id="toggleVideoIcon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>
+                            </svg>
+                            <span id="toggleVideoText">Pause</span>
+                        </button>
+                        <button class="btn btn-sm btn-surface btn-icon" type="button" onclick="reconnectVideo()" title="Reload stream" aria-label="Reload stream">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/>
+                                <path d="M21 3v5h-5"/>
+                            </svg>
+                        </button>
+                        <button id="fullscreenBtn" class="btn btn-sm btn-surface btn-icon" type="button" title="Fullscreen" aria-label="Toggle fullscreen">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M8 3H5a2 2 0 0 0-2 2v3"/>
+                                <path d="M21 8V5a2 2 0 0 0-2-2h-3"/>
+                                <path d="M3 16v3a2 2 0 0 0 2 2h3"/>
+                                <path d="M16 21h3a2 2 0 0 0 2-2v-3"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Control Rail -->
+            <aside class="rail">
+                <!-- Two-Way Audio Card -->
+                <section class="card card-pad">
+                    <div class="card-header" style="margin-bottom: 12px;">
+                        <div class="card-heading">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+                                <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                                <line x1="12" y1="19" x2="12" y2="22"/>
+                            </svg>
+                            Two-Way Audio
+                        </div>
+                        <span class="pill" style="font-size: 0.7rem; padding: 3px 8px;">IMA-ADPCM</span>
+                    </div>
+
+                    <!-- Listen Zone -->
+                    <div class="sub-label">
+                        <span>Listen (Phone Mic)</span>
+                        <span id="listenStateDot" class="mono" style="font-size: 0.7rem; color: var(--text-muted);">IDLE</span>
+                    </div>
+                    <button id="listenBtn" class="btn btn-green btn-block" type="button">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+                            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+                        </svg>
+                        <span id="listenBtnText">Start Listening</span>
+                    </button>
+
+                    <div class="row row-between">
+                        <label class="field-label" for="listenRateSelect">Quality</label>
+                        <select id="listenRateSelect">
+                            <option value="16000" selected>Voice 16 kHz (~65 kbps)</option>
+                            <option value="8000">Data Saver 8 kHz (~33 kbps)</option>
+                        </select>
+                    </div>
+                    <div class="row">
+                        <label class="field-label" for="volumeSlider" style="min-width: 44px;">Vol</label>
+                        <input id="volumeSlider" type="range" min="0" max="100" value="100">
+                        <span id="volumeLabel" class="mono" style="min-width: 40px; text-align: right; color: var(--text-secondary);">100%</span>
+                    </div>
+                    <div class="level-meter" aria-hidden="true">
+                        <div id="micLevelBar" class="level-bar"></div>
+                    </div>
+                    <p id="listenStatus" class="status-caption">Ready — 320 ms jitter buffer keeps voice smooth.</p>
+
+                    <div class="section-divider"></div>
+
+                    <!-- Push-to-Talk Zone -->
+                    <div class="sub-label">
+                        <span>Talk (Phone Speaker)</span>
+                        <span id="talkHintText" class="mono" style="font-size: 0.7rem; color: var(--text-muted);">HOLD</span>
+                    </div>
+                    <button id="talkBtn" class="btn btn-talk" type="button">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+                            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                            <line x1="12" y1="19" x2="12" y2="22"/>
+                        </svg>
+                        <span id="talkBtnText">Hold to Talk</span>
+                    </button>
+
+                    <div id="httpsNotice" class="https-notice">
+                        <span>Browser microphone access requires HTTPS. Open the local HTTPS link once and proceed past the self-signed certificate warning.</span>
+                        <a id="openHttpsLink" class="btn btn-sm" href="#">Open HTTPS for Mic</a>
+                    </div>
+
+                    <div class="row row-between">
+                        <label class="field-label" for="talkRateSelect">Upload</label>
+                        <select id="talkRateSelect">
+                            <option value="16000" selected>16 kHz (~65 kbps)</option>
+                            <option value="8000">8 kHz (~33 kbps)</option>
+                        </select>
+                    </div>
+                    <div class="row">
+                        <button id="muteBtn" class="btn btn-surface btn-block btn-sm" type="button">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+                            </svg>
+                            <span id="muteBtnText">Mute Phone Speaker</span>
+                        </button>
+                    </div>
+                </section>
+
+                <!-- Security & Timer Card -->
+                <section class="card card-pad">
+                    <div class="card-header" style="margin-bottom: 12px;">
+                        <div class="card-heading">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/>
+                                <path d="m9 12 2 2 4-4"/>
+                            </svg>
+                            System Status
+                        </div>
+                    </div>
+                    <div class="stats-grid">
+                        <div class="stat-tile">
+                            <div class="stat-label">Idle Timer</div>
+                            <div id="idleTimerText" class="stat-value" style="color: #6ee7b7;">Paused</div>
+                        </div>
+                        <div class="stat-tile">
+                            <div class="stat-label">Clients</div>
+                            <div id="clientCountText" class="stat-value">0 active</div>
+                        </div>
+                    </div>
+                    <div class="hint-box">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>
+                        </svg>
+                        <span>No cloud relay. The 5-minute shutdown timer only runs when zero devices are connected. On slow Tailscale links, choose Eco 240p or pause video for audio-only.</span>
+                    </div>
+                </section>
+            </aside>
+        </div>
+
+        <!-- Connected Sessions -->
+        <section class="card card-pad">
+            <div class="card-header">
+                <div class="card-heading">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="2" y="3" width="20" height="14" rx="2"/>
+                        <line x1="8" y1="21" x2="16" y2="21"/>
+                        <line x1="12" y1="17" x2="12" y2="21"/>
+                    </svg>
+                    Connected Sessions
+                    <span id="sessionsCountBadge" class="pill" style="font-size: 0.72rem; padding: 2px 8px;">0</span>
+                </div>
+                <button class="btn btn-sm btn-surface" type="button" onclick="fetchSessions()">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/>
+                        <path d="M21 3v5h-5"/>
+                    </svg>
+                    Refresh
+                </button>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Client IP</th>
+                            <th>Protocol</th>
+                            <th>Duration</th>
+                            <th style="text-align: right;">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="sessionsTableBody">
+                        <tr>
+                            <td colspan="4" class="empty-state">Loading sessions...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <script>
+        // --- Shared IMA-ADPCM tables (matches ImaAdpcmCodec.java bit-for-bit) ---
+        const ADPCM_HEADER_SIZE = 10;
+        const ADPCM_MAGIC_0 = 0x41;
+        const ADPCM_MAGIC_1 = 0x44;
+        const ADPCM_INDEX_TABLE = [
+            -1, -1, -1, -1, 2, 4, 6, 8,
+            -1, -1, -1, -1, 2, 4, 6, 8
+        ];
+        const ADPCM_STEP_TABLE = [
+            7, 8, 9, 10, 11, 12, 13, 14, 16, 17,
+            19, 21, 23, 25, 28, 31, 34, 37, 41, 45,
+            50, 55, 60, 66, 73, 80, 88, 97, 107, 118,
+            130, 143, 157, 173, 190, 209, 230, 253, 279, 307,
+            337, 371, 408, 449, 494, 544, 598, 658, 724, 796,
+            876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066,
+            2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358,
+            5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899,
+            15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767
+        ];
+
+        function clampAdpcmIndex(i) {
+            return i < 0 ? 0 : (i > 88 ? 88 : i);
+        }
+
+        function clampPcm16(s) {
+            return s > 32767 ? 32767 : (s < -32768 ? -32768 : s);
+        }
+
+        function decodeAdpcmPacket(bytes, offset, packetLen) {
+            const view = new DataView(bytes.buffer, bytes.byteOffset + offset, packetLen);
+            const sampleRate = view.getUint16(2, true);
+            const sampleCount = view.getUint16(4, true);
+            let predictor = view.getInt16(6, true);
+            let stepIndex = clampAdpcmIndex(bytes[offset + 8]);
+
+            const out = new Float32Array(sampleCount);
+            out[0] = predictor / 32768;
+            for (let i = 1; i < sampleCount; i++) {
+                const nibIdx = i - 1;
+                const packed = bytes[offset + ADPCM_HEADER_SIZE + (nibIdx >> 1)];
+                const nibble = (nibIdx & 1) === 0 ? (packed & 0x0F) : ((packed >> 4) & 0x0F);
+
+                const step = ADPCM_STEP_TABLE[stepIndex];
+                let delta = step >> 3;
+                if (nibble & 4) delta += step;
+                if (nibble & 2) delta += step >> 1;
+                if (nibble & 1) delta += step >> 2;
+
+                predictor = clampPcm16((nibble & 8) ? (predictor - delta) : (predictor + delta));
+                stepIndex = clampAdpcmIndex(stepIndex + ADPCM_INDEX_TABLE[nibble]);
+                out[i] = predictor / 32768;
+            }
+            return { samples: out, sampleRate };
+        }
+
+        function encodeAdpcmPacket(int16Samples, sampleRate, initialStepIndex) {
+            const sampleCount = int16Samples.length;
+            let predictor = int16Samples[0];
+            let stepIndex = clampAdpcmIndex(initialStepIndex);
+            const payloadLen = Math.ceil((sampleCount - 1) / 2);
+            const packet = new Uint8Array(ADPCM_HEADER_SIZE + payloadLen);
+            const view = new DataView(packet.buffer);
+
+            packet[0] = ADPCM_MAGIC_0;
+            packet[1] = ADPCM_MAGIC_1;
+            view.setUint16(2, sampleRate, true);
+            view.setUint16(4, sampleCount, true);
+            view.setInt16(6, predictor, true);
+            packet[8] = stepIndex;
+            packet[9] = 0;
+
+            for (let i = 1; i < sampleCount; i++) {
+                const step = ADPCM_STEP_TABLE[stepIndex];
+                let diff = int16Samples[i] - predictor;
+                let nibble = 0;
+                if (diff < 0) {
+                    nibble = 8;
+                    diff = -diff;
+                }
+                let delta = step >> 3;
+                if (diff >= step) {
+                    nibble |= 4;
+                    diff -= step;
+                    delta += step;
+                }
+                const half = step >> 1;
+                if (diff >= half) {
+                    nibble |= 2;
+                    diff -= half;
+                    delta += half;
+                }
+                const quarter = step >> 2;
+                if (diff >= quarter) {
+                    nibble |= 1;
+                    delta += quarter;
+                }
+
+                predictor = clampPcm16((nibble & 8) ? (predictor - delta) : (predictor + delta));
+                stepIndex = clampAdpcmIndex(stepIndex + ADPCM_INDEX_TABLE[nibble]);
+
+                const nibIdx = i - 1;
+                const byteIdx = ADPCM_HEADER_SIZE + (nibIdx >> 1);
+                if ((nibIdx & 1) === 0) {
+                    packet[byteIdx] = nibble & 0x0F;
+                } else {
+                    packet[byteIdx] |= (nibble & 0x0F) << 4;
+                }
+            }
+            return { packet, nextStepIndex: stepIndex };
+        }
+
+        function ByteStreamAccumulator(initialSize) {
+            this.buf = new Uint8Array(initialSize || 65536);
+            this.len = 0;
+        }
+        ByteStreamAccumulator.prototype.append = function (chunk) {
+            if (this.len + chunk.byteLength > this.buf.byteLength) {
+                const nextSize = Math.max(this.buf.byteLength * 2, this.len + chunk.byteLength);
+                const grown = new Uint8Array(nextSize);
+                grown.set(this.buf.subarray(0, this.len), 0);
+                this.buf = grown;
+            }
+            this.buf.set(chunk, this.len);
+            this.len += chunk.byteLength;
+        };
+        ByteStreamAccumulator.prototype.consume = function (count) {
+            if (count <= 0) return;
+            if (count >= this.len) {
+                this.len = 0;
+                return;
+            }
+            this.buf.copyWithin(0, count, this.len);
+            this.len -= count;
+        };
+
+        // --- DOM references ---
+        const videoStage = document.getElementById('videoStage');
+        const videoCanvas = document.getElementById('videoCanvas');
+        const videoCtx = videoCanvas.getContext('2d');
+        const fallbackImg = document.getElementById('fallbackImg');
+        const videoOverlay = document.getElementById('videoOverlay');
+        const fpsBadge = document.getElementById('fpsBadge');
+        const hudDot = document.getElementById('hudDot');
+        const hudQualityText = document.getElementById('hudQualityText');
+        const liveStatusPill = document.getElementById('liveStatusPill');
+        const cameraLabel = document.getElementById('cameraLabel');
+        const switchCameraBtn = document.getElementById('switchCameraBtn');
+        const switchCameraText = document.getElementById('switchCameraText');
+        const snapshotBtn = document.getElementById('snapshotBtn');
+        const toggleVideoBtn = document.getElementById('toggleVideoBtn');
+        const toggleVideoText = document.getElementById('toggleVideoText');
+        const fullscreenBtn = document.getElementById('fullscreenBtn');
+        const qualitySelect = document.getElementById('qualitySelect');
+        const activeQualityLabel = document.getElementById('activeQualityLabel');
+
+        const listenBtn = document.getElementById('listenBtn');
+        const listenBtnText = document.getElementById('listenBtnText');
+        const listenStateDot = document.getElementById('listenStateDot');
+        const listenRateSelect = document.getElementById('listenRateSelect');
+        const listenStatus = document.getElementById('listenStatus');
+        const volumeSlider = document.getElementById('volumeSlider');
+        const volumeLabel = document.getElementById('volumeLabel');
+        const micLevelBar = document.getElementById('micLevelBar');
+
+        const talkBtn = document.getElementById('talkBtn');
+        const talkBtnText = document.getElementById('talkBtnText');
+        const talkHintText = document.getElementById('talkHintText');
+        const talkRateSelect = document.getElementById('talkRateSelect');
+        const muteBtn = document.getElementById('muteBtn');
+        const muteBtnText = document.getElementById('muteBtnText');
+        const authUserText = document.getElementById('authUserText');
+        const lanBadge = document.getElementById('lanBadge');
+        const protoBadge = document.getElementById('protoBadge');
+        const httpsNotice = document.getElementById('httpsNotice');
+        const openHttpsLink = document.getElementById('openHttpsLink');
+        const idleTimerText = document.getElementById('idleTimerText');
+        const clientCountText = document.getElementById('clientCountText');
+        const sessionsCountBadge = document.getElementById('sessionsCountBadge');
+        const toastEl = document.getElementById('toast');
+
+        let toastTimer = null;
+        function showToast(msg) {
+            toastEl.textContent = msg;
+            toastEl.classList.add('show');
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2400);
+        }
+
+        // --- State ---
+        let currentCamera = 'front';
+        let currentHttpsPort = 0;
+        let isSpeakerMuted = false;
+
+        let videoEnabled = true;
+        let videoAbortController = null;
+        let videoReconnectTimer = null;
+        let decodeInFlight = false;
+        let pendingFrameBlob = null;
+        let useFallbackMjpeg = !(window.createImageBitmap && window.ReadableStream);
+
+        const AUTO_TIERS = ['eco', 'balanced', 'smooth'];
+        const TIER_TARGET_FPS = { eco: 8, balanced: 12, smooth: 18, hd: 15 };
+        const TIER_LABELS = { eco: 'Eco 240p', balanced: 'Balanced 360p', smooth: 'Smooth 480p', hd: 'HD 720p' };
+        let selectedQualityMode = 'auto';
+        let activeQualityPreset = 'balanced';
+        let framesInWindow = 0;
+        let bytesInWindow = 0;
+        let windowStartMs = performance.now();
+        let lowFpsStreak = 0;
+        let highFpsStreak = 0;
+
+        protoBadge.textContent = window.location.protocol === 'https:' ? 'HTTPS · Mic Ready' : 'HTTP';
+        protoBadge.className = window.location.protocol === 'https:' ? 'pill pill-green' : 'pill pill-blue';
+
+        function updateHttpsNotice() {
+            const hasMicApi = Boolean(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+            if (hasMicApi) {
+                httpsNotice.style.display = 'none';
+                return;
+            }
+            httpsNotice.style.display = 'flex';
+            if (currentHttpsPort > 0) {
+                const targetUrl = 'https://' + window.location.hostname + ':' + currentHttpsPort + window.location.pathname;
+                openHttpsLink.href = targetUrl;
+                openHttpsLink.textContent = 'Open HTTPS (' + window.location.hostname + ':' + currentHttpsPort + ')';
+                openHttpsLink.style.pointerEvents = 'auto';
+                openHttpsLink.style.opacity = '1';
+            } else {
+                openHttpsLink.href = '#';
+                openHttpsLink.textContent = 'HTTPS Starting...';
+                openHttpsLink.style.pointerEvents = 'none';
+                openHttpsLink.style.opacity = '0.6';
+            }
+        }
+        updateHttpsNotice();
+
+        function setLiveState(mode, badgeText) {
+            if (mode === 'live') {
+                liveStatusPill.className = 'pill pill-green';
+                liveStatusPill.innerHTML = '<span class="dot dot-pulse"></span>Live';
+                hudDot.style.color = '#10b981';
+                fpsBadge.style.color = '#6ee7b7';
+            } else if (mode === 'paused') {
+                liveStatusPill.className = 'pill';
+                liveStatusPill.innerHTML = '<span class="dot"></span>Audio Only';
+                hudDot.style.color = '#64748b';
+                fpsBadge.style.color = '#94a3b8';
+            } else {
+                liveStatusPill.className = 'pill pill-amber';
+                liveStatusPill.innerHTML = '<span class="dot dot-pulse"></span>Reconnecting';
+                hudDot.style.color = '#f59e0b';
+                fpsBadge.style.color = '#fde68a';
+            }
+            fpsBadge.textContent = badgeText;
+        }
+
+        function updateCameraUi(facing) {
+            currentCamera = (facing === 'back' || facing === 'main') ? 'back' : 'front';
+            cameraLabel.textContent = currentCamera === 'front' ? 'FRONT' : 'MAIN';
+            switchCameraText.textContent = currentCamera === 'front' ? 'Switch to Main' : 'Switch to Front';
+        }
+
+        function updateActiveQualityUi(preset) {
+            if (preset && TIER_LABELS[preset]) {
+                activeQualityPreset = preset;
+                hudQualityText.textContent = TIER_LABELS[preset];
+                activeQualityLabel.textContent = TIER_LABELS[preset] + ' · ' + TIER_TARGET_FPS[preset] + ' fps';
+            }
+        }
+
+        async function setServerQuality(preset, notify) {
+            try {
+                const res = await fetch('/api/quality?preset=' + encodeURIComponent(preset), { method: 'POST' });
+                if (res.ok) {
+                    const data = await res.json();
+                    updateActiveQualityUi(data.preset);
+                    if (notify) {
+                        showToast('Video quality: ' + TIER_LABELS[data.preset]);
+                    }
+                }
+            } catch (e) {
+                console.error('Failed to change quality', e);
+            }
+        }
+
+        qualitySelect.addEventListener('change', () => {
+            selectedQualityMode = qualitySelect.value;
+            lowFpsStreak = 0;
+            highFpsStreak = 0;
+            setServerQuality(selectedQualityMode === 'auto' ? 'balanced' : selectedQualityMode, true);
+        });
+
+        switchCameraBtn.addEventListener('click', async () => {
+            switchCameraBtn.disabled = true;
+            try {
+                const res = await fetch('/api/camera/switch', { method: 'POST' });
+                if (res.ok) {
+                    const data = await res.json();
+                    updateCameraUi(data.camera);
+                    setLiveState('connecting', 'Switching lens...');
+                    showToast('Switched to ' + (data.camera === 'back' ? 'Main' : 'Front') + ' camera');
+                }
+            } catch (e) {
+                console.error('Failed to switch camera', e);
+            } finally {
+                switchCameraBtn.disabled = false;
+            }
+        });
+
+        snapshotBtn.addEventListener('click', async () => {
+            try {
+                const res = await fetch('/video/snapshot.jpg?t=' + Date.now(), { cache: 'no-store' });
+                if (!res.ok) {
+                    showToast('No snapshot available yet');
+                    return;
+                }
+                const blob = await res.blob();
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'ipcam-' + new Date().toISOString().replace(/[:.]/g, '-') + '.jpg';
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 2000);
+                showToast('Snapshot saved');
+            } catch (e) {
+                showToast('Snapshot failed');
+            }
+        });
+
+        fullscreenBtn.addEventListener('click', () => {
+            if (!document.fullscreenElement) {
+                if (videoStage.requestFullscreen) {
+                    videoStage.requestFullscreen().catch(() => {});
+                }
+            } else if (document.exitFullscreen) {
+                document.exitFullscreen().catch(() => {});
+            }
+        });
+
+        function setVideoEnabled(enabled) {
+            videoEnabled = enabled;
+            if (videoEnabled) {
+                toggleVideoText.textContent = 'Pause';
+                toggleVideoBtn.className = 'btn btn-sm btn-surface';
+                videoOverlay.style.display = 'none';
+                startVideoStream();
+            } else {
+                toggleVideoText.textContent = 'Resume';
+                toggleVideoBtn.className = 'btn btn-sm btn-green';
+                stopVideoStream();
+                videoOverlay.style.display = 'flex';
+                setLiveState('paused', 'Video paused');
+                showToast('Audio-only mode enabled');
+            }
+        }
+
+        toggleVideoBtn.addEventListener('click', () => setVideoEnabled(!videoEnabled));
+
+        function paintLatestFrame(blob) {
+            pendingFrameBlob = blob;
+            if (decodeInFlight) return;
+            const nextBlob = pendingFrameBlob;
+            pendingFrameBlob = null;
+            if (!nextBlob) return;
+
+            decodeInFlight = true;
+            createImageBitmap(nextBlob).then((bitmap) => {
+                if (videoCanvas.width !== bitmap.width || videoCanvas.height !== bitmap.height) {
+                    videoCanvas.width = bitmap.width;
+                    videoCanvas.height = bitmap.height;
+                }
+                videoCtx.drawImage(bitmap, 0, 0);
+                bitmap.close();
+            }).catch((err) => {
+                console.debug('Frame decode skipped', err);
+            }).finally(() => {
+                decodeInFlight = false;
+                if (pendingFrameBlob) {
+                    paintLatestFrame(pendingFrameBlob);
+                }
+            });
+        }
+
+        function evaluateVideoTelemetry() {
+            const now = performance.now();
+            const elapsedSec = (now - windowStartMs) / 1000;
+            if (elapsedSec < 2.0) return;
+
+            const fps = framesInWindow / elapsedSec;
+            const kbps = (bytesInWindow / elapsedSec) / 1024;
+            setLiveState('live', fps.toFixed(1) + ' fps · ' + Math.round(kbps) + ' KB/s');
+
+            if (selectedQualityMode === 'auto' && videoEnabled && !useFallbackMjpeg) {
+                const target = TIER_TARGET_FPS[activeQualityPreset] || 12;
+                const tierIdx = AUTO_TIERS.indexOf(activeQualityPreset);
+                if (tierIdx !== -1) {
+                    if (fps < target * 0.55) {
+                        lowFpsStreak++;
+                        highFpsStreak = 0;
+                        if (lowFpsStreak >= 2 && tierIdx > 0) {
+                            lowFpsStreak = 0;
+                            setServerQuality(AUTO_TIERS[tierIdx - 1], false);
+                        }
+                    } else if (fps >= target * 0.85) {
+                        highFpsStreak++;
+                        lowFpsStreak = 0;
+                        if (highFpsStreak >= 4 && tierIdx < AUTO_TIERS.length - 1) {
+                            highFpsStreak = 0;
+                            setServerQuality(AUTO_TIERS[tierIdx + 1], false);
+                        }
+                    } else {
+                        lowFpsStreak = 0;
+                        highFpsStreak = 0;
+                    }
+                }
+            }
+
+            framesInWindow = 0;
+            bytesInWindow = 0;
+            windowStartMs = now;
+        }
+
+        function stopVideoStream() {
+            if (videoReconnectTimer) {
+                clearTimeout(videoReconnectTimer);
+                videoReconnectTimer = null;
+            }
+            if (videoAbortController) {
+                videoAbortController.abort();
+                videoAbortController = null;
+            }
+            pendingFrameBlob = null;
+            if (useFallbackMjpeg) {
+                fallbackImg.removeAttribute('src');
+            }
+        }
+
+        function reconnectVideo() {
+            setVideoEnabled(true);
+            showToast('Reconnecting video...');
+        }
+
+        function scheduleVideoReconnect() {
+            if (!videoEnabled || videoReconnectTimer) return;
+            setLiveState('connecting', 'Reconnecting...');
+            videoReconnectTimer = setTimeout(() => {
+                videoReconnectTimer = null;
+                if (videoEnabled) startVideoStream();
+            }, 1500);
+        }
+
+        async function startVideoStream() {
+            stopVideoStream();
+            if (!videoEnabled) return;
+
+            if (useFallbackMjpeg) {
+                videoCanvas.style.display = 'none';
+                fallbackImg.style.display = 'block';
+                fallbackImg.onload = () => setLiveState('live', 'Live (MJPEG)');
+                fallbackImg.onerror = () => scheduleVideoReconnect();
+                fallbackImg.src = '/video/mjpeg?t=' + Date.now();
+                return;
+            }
+
+            videoCanvas.style.display = 'block';
+            fallbackImg.style.display = 'none';
+            setLiveState('connecting', 'Connecting...');
+            framesInWindow = 0;
+            bytesInWindow = 0;
+            windowStartMs = performance.now();
+
+            const controller = new AbortController();
+            videoAbortController = controller;
+            try {
+                const res = await fetch('/video/stream?t=' + Date.now(), {
+                    signal: controller.signal,
+                    cache: 'no-store'
+                });
+                if (!res.ok) {
+                    scheduleVideoReconnect();
+                    return;
+                }
+                const headerQuality = res.headers.get('X-Video-Quality');
+                if (headerQuality) updateActiveQualityUi(headerQuality);
+
+                const reader = res.body.getReader();
+                const acc = new ByteStreamAccumulator(128 * 1024);
+
+                while (videoEnabled && !controller.signal.aborted) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+                    if (!value || value.byteLength === 0) continue;
+
+                    acc.append(value);
+                    while (acc.len >= 4) {
+                        const frameLen = (
+                            (acc.buf[0] << 24) |
+                            (acc.buf[1] << 16) |
+                            (acc.buf[2] << 8) |
+                            acc.buf[3]
+                        ) >>> 0;
+                        if (frameLen === 0 || frameLen > 5 * 1024 * 1024) {
+                            throw new Error('Invalid frame length: ' + frameLen);
+                        }
+                        if (acc.len < 4 + frameLen) break;
+
+                        const jpegCopy = acc.buf.slice(4, 4 + frameLen);
+                        acc.consume(4 + frameLen);
+
+                        framesInWindow++;
+                        bytesInWindow += frameLen + 4;
+                        paintLatestFrame(new Blob([jpegCopy], { type: 'image/jpeg' }));
+                        evaluateVideoTelemetry();
+                    }
+                }
+                if (videoEnabled && !controller.signal.aborted) {
+                    scheduleVideoReconnect();
+                }
+            } catch (err) {
+                if (err.name === 'AbortError') return;
+                console.error('Video stream error', err);
+                scheduleVideoReconnect();
+            }
+        }
+
+        // --- Phone Mic Live Audio (Jitter-buffered Ring Buffer + IMA-ADPCM) ---
+        let isListening = false;
+        let listenAbortController = null;
+        let listenAudioContext = null;
+        let listenGainNode = null;
+        let listenProcessor = null;
+        let listenRing = null;
+        let listenReadIdx = 0;
+        let listenWriteIdx = 0;
+        let listenBuffered = 0;
+        let listenStreamRate = 16000;
+        let listenResamplePhase = 0;
+        let listenPlaying = false;
+        let listenLastSample = 0;
+        let listenBytesWindow = 0;
+        let listenWindowStartMs = 0;
+
+        volumeSlider.addEventListener('input', () => {
+            const pct = parseInt(volumeSlider.value, 10);
+            volumeLabel.textContent = pct + '%';
+            if (listenGainNode && !isRecording) {
+                listenGainNode.gain.value = pct / 100;
+            }
+        });
+
+        listenRateSelect.addEventListener('change', () => {
+            if (isListening) {
+                stopListening();
+                startListening();
+            }
+        });
+
+        listenBtn.addEventListener('click', () => {
+            if (isListening) {
+                stopListening();
+            } else {
+                startListening();
+            }
+        });
+
+        function pushToListenRing(samples) {
+            if (!listenRing) return;
+            const cap = listenRing.length;
+            for (let i = 0; i < samples.length; i++) {
+                listenRing[listenWriteIdx] = samples[i];
+                listenWriteIdx = (listenWriteIdx + 1) % cap;
+                if (listenBuffered < cap) {
+                    listenBuffered++;
+                } else {
+                    listenReadIdx = (listenReadIdx + 1) % cap;
+                }
+            }
+            const maxBuffered = Math.floor(listenStreamRate * 1.05);
+            const targetBuffered = Math.floor(listenStreamRate * 0.32);
+            if (listenBuffered > maxBuffered) {
+                const drop = listenBuffered - targetBuffered;
+                listenReadIdx = (listenReadIdx + drop) % cap;
+                listenBuffered = targetBuffered;
+                listenResamplePhase = 0;
+            }
+        }
+
+        function pullFromListenRing(output, outputRate) {
+            if (!listenRing) {
+                output.fill(0);
+                return;
+            }
+            const cap = listenRing.length;
+            const prebufferSamples = Math.floor(listenStreamRate * 0.32);
+            if (!listenPlaying) {
+                if (listenBuffered >= prebufferSamples) {
+                    listenPlaying = true;
+                } else {
+                    for (let i = 0; i < output.length; i++) {
+                        listenLastSample *= 0.92;
+                        output[i] = listenLastSample;
+                    }
+                    return;
+                }
+            }
+
+            const ratio = listenStreamRate / outputRate;
+            for (let i = 0; i < output.length; i++) {
+                if (listenBuffered < 2) {
+                    listenPlaying = false;
+                    listenLastSample *= 0.92;
+                    output[i] = listenLastSample;
+                    continue;
+                }
+                const s0 = listenRing[listenReadIdx];
+                const nextIdx = (listenReadIdx + 1) % cap;
+                const s1 = listenRing[nextIdx];
+                const sample = s0 + (s1 - s0) * listenResamplePhase;
+                output[i] = sample;
+                listenLastSample = sample;
+
+                listenResamplePhase += ratio;
+                while (listenResamplePhase >= 1) {
+                    listenResamplePhase -= 1;
+                    listenReadIdx = (listenReadIdx + 1) % cap;
+                    listenBuffered--;
+                    if (listenBuffered <= 0) {
+                        listenBuffered = 0;
+                        break;
+                    }
+                }
+            }
+        }
+
+        async function startListening() {
+            if (isListening) return;
+            isListening = true;
+            listenBtnText.textContent = 'Stop Listening';
+            listenBtn.className = 'btn btn-red btn-block';
+            listenStateDot.textContent = 'CONNECTING';
+            listenStateDot.style.color = '#fbbf24';
+            listenStatus.textContent = 'Connecting to phone microphone...';
+
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) {
+                listenStatus.textContent = 'Web Audio API not supported in this browser.';
+                stopListening(true);
+                return;
+            }
+
+            const requestedRate = listenRateSelect.value;
+            try {
+                listenAudioContext = new AudioCtx();
+                if (listenAudioContext.state === 'suspended') {
+                    await listenAudioContext.resume();
+                }
+
+                listenStreamRate = parseInt(requestedRate, 10) || 16000;
+                listenRing = new Float32Array(listenStreamRate * 2);
+                listenReadIdx = 0;
+                listenWriteIdx = 0;
+                listenBuffered = 0;
+                listenResamplePhase = 0;
+                listenPlaying = false;
+                listenLastSample = 0;
+                listenBytesWindow = 0;
+                listenWindowStartMs = performance.now();
+
+                listenGainNode = listenAudioContext.createGain();
+                listenGainNode.gain.value = isRecording ? 0 : (parseInt(volumeSlider.value, 10) / 100);
+                listenGainNode.connect(listenAudioContext.destination);
+
+                listenProcessor = listenAudioContext.createScriptProcessor(2048, 1, 1);
+                listenProcessor.onaudioprocess = (e) => {
+                    const out = e.outputBuffer.getChannelData(0);
+                    pullFromListenRing(out, listenAudioContext.sampleRate);
+                };
+                listenProcessor.connect(listenGainNode);
+
+                listenAbortController = new AbortController();
+                const res = await fetch('/audio/stream?codec=adpcm&rate=' + encodeURIComponent(requestedRate) + '&t=' + Date.now(), {
+                    signal: listenAbortController.signal,
+                    cache: 'no-store'
+                });
+
+                if (!res.ok) {
+                    const errMsg = await res.text();
+                    listenStatus.textContent = 'Phone mic unavailable: ' + (errMsg || ('HTTP ' + res.status));
+                    stopListening(true);
+                    return;
+                }
+
+                const headerRate = parseInt(res.headers.get('X-Audio-Sample-Rate') || requestedRate, 10);
+                if (headerRate >= 8000 && headerRate <= 48000 && headerRate !== listenStreamRate) {
+                    listenStreamRate = headerRate;
+                    listenRing = new Float32Array(listenStreamRate * 2);
+                }
+                listenStateDot.textContent = 'LIVE';
+                listenStateDot.style.color = '#34d399';
+                listenStatus.textContent = 'Buffering ' + (listenStreamRate / 1000).toFixed(1) + ' kHz ADPCM...';
+
+                const reader = res.body.getReader();
+                const acc = new ByteStreamAccumulator(16 * 1024);
+
+                while (isListening) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+                    if (!value || value.byteLength === 0) continue;
+
+                    listenBytesWindow += value.byteLength;
+                    acc.append(value);
+
+                    while (acc.len >= ADPCM_HEADER_SIZE) {
+                        if (acc.buf[0] !== ADPCM_MAGIC_0 || acc.buf[1] !== ADPCM_MAGIC_1) {
+                            let sync = 1;
+                            while (sync + 1 < acc.len && !(acc.buf[sync] === ADPCM_MAGIC_0 && acc.buf[sync + 1] === ADPCM_MAGIC_1)) {
+                                sync++;
+                            }
+                            acc.consume(sync);
+                            continue;
+                        }
+                        const view = new DataView(acc.buf.buffer, acc.buf.byteOffset, ADPCM_HEADER_SIZE);
+                        const sampleCount = view.getUint16(4, true);
+                        const packetLen = ADPCM_HEADER_SIZE + Math.ceil((sampleCount - 1) / 2);
+                        if (sampleCount <= 0 || sampleCount > 16384) {
+                            acc.consume(2);
+                            continue;
+                        }
+                        if (acc.len < packetLen) break;
+
+                        const decoded = decodeAdpcmPacket(acc.buf, 0, packetLen);
+                        acc.consume(packetLen);
+
+                        if (decoded.sampleRate >= 8000 && decoded.sampleRate <= 48000 && decoded.sampleRate !== listenStreamRate) {
+                            listenStreamRate = decoded.sampleRate;
+                            listenRing = new Float32Array(listenStreamRate * 2);
+                            listenReadIdx = 0;
+                            listenWriteIdx = 0;
+                            listenBuffered = 0;
+                            listenPlaying = false;
+                        }
+
+                        let sumSq = 0;
+                        for (let i = 0; i < decoded.samples.length; i++) {
+                            sumSq += decoded.samples[i] * decoded.samples[i];
+                        }
+                        const rms = Math.sqrt(sumSq / decoded.samples.length);
+                        micLevelBar.style.width = Math.min(100, Math.round(rms * 350)) + '%';
+
+                        pushToListenRing(decoded.samples);
+
+                        const now = performance.now();
+                        if (now - listenWindowStartMs >= 1500) {
+                            const kbps = (listenBytesWindow * 8) / (now - listenWindowStartMs);
+                            const bufMs = Math.round((listenBuffered / listenStreamRate) * 1000);
+                            const stateStr = listenPlaying ? 'Playing' : 'Buffering';
+                            listenStatus.textContent = stateStr + ' · ' + (listenStreamRate / 1000).toFixed(1) + ' kHz · ' + Math.round(kbps) + ' kbps · ' + bufMs + ' ms buf';
+                            listenBytesWindow = 0;
+                            listenWindowStartMs = now;
+                        }
+                    }
+                }
+
+                if (isListening) {
+                    listenStatus.textContent = 'Phone audio stream ended.';
+                    stopListening(true);
+                }
+            } catch (err) {
+                if (err.name === 'AbortError') return;
+                console.error('Audio listen error', err);
+                listenStatus.textContent = 'Audio stream error: ' + err.message;
+                stopListening(true);
+            }
+        }
+
+        function stopListening(preserveStatus) {
+            isListening = false;
+            listenBtnText.textContent = 'Start Listening';
+            listenBtn.className = 'btn btn-green btn-block';
+            listenStateDot.textContent = 'IDLE';
+            listenStateDot.style.color = '#64748b';
+            micLevelBar.style.width = '0%';
+            if (!preserveStatus) {
+                listenStatus.textContent = 'Stopped.';
+            }
+            if (listenAbortController) {
+                listenAbortController.abort();
+                listenAbortController = null;
+            }
+            if (listenProcessor) {
+                listenProcessor.disconnect();
+                listenProcessor = null;
+            }
+            listenGainNode = null;
+            listenRing = null;
+            listenPlaying = false;
+            if (listenAudioContext) {
+                listenAudioContext.close().catch(() => {});
+                listenAudioContext = null;
+            }
+        }
+
+        // --- Sequential IMA-ADPCM Push-To-Talk ---
+        let isRecording = false;
+        let audioContext = null;
+        let mediaStream = null;
+        let scriptProcessor = null;
+        let pttAccum = [];
+        let pttStepIndex = 0;
+        let pttUploadQueue = [];
+        let pttUploading = false;
+
+        function updateMuteButton(muted) {
+            isSpeakerMuted = Boolean(muted);
+            muteBtnText.textContent = isSpeakerMuted ? 'Unmute Phone Speaker' : 'Mute Phone Speaker';
+            muteBtn.className = isSpeakerMuted ? 'btn btn-red-soft btn-block btn-sm' : 'btn btn-surface btn-block btn-sm';
+        }
+
+        talkBtn.addEventListener('mousedown', startTalking);
+        talkBtn.addEventListener('mouseup', stopTalking);
+        talkBtn.addEventListener('mouseleave', stopTalking);
+        talkBtn.addEventListener('touchstart', (e) => { e.preventDefault(); startTalking(); });
+        talkBtn.addEventListener('touchend', (e) => { e.preventDefault(); stopTalking(); });
+        talkBtn.addEventListener('touchcancel', stopTalking);
+
+        function downsampleFloatToInt16(input, inputRate, targetRate) {
+            if (inputRate <= targetRate) {
+                const out = new Int16Array(input.length);
+                for (let i = 0; i < input.length; i++) {
+                    const s = Math.max(-1, Math.min(1, input[i]));
+                    out[i] = s < 0 ? Math.round(s * 32768) : Math.round(s * 32767);
+                }
+                return out;
+            }
+            const ratio = inputRate / targetRate;
+            const outLen = Math.floor(input.length / ratio);
+            const out = new Int16Array(outLen);
+            let offsetResult = 0;
+            let offsetBuffer = 0;
+            while (offsetResult < outLen) {
+                const nextOffsetBuffer = Math.min(input.length, Math.round((offsetResult + 1) * ratio));
+                let accum = 0;
+                let count = 0;
+                for (let i = offsetBuffer; i < nextOffsetBuffer; i++) {
+                    accum += input[i];
+                    count++;
+                }
+                const avg = count > 0 ? (accum / count) : 0;
+                const s = Math.max(-1, Math.min(1, avg));
+                out[offsetResult] = s < 0 ? Math.round(s * 32768) : Math.round(s * 32767);
+                offsetResult++;
+                offsetBuffer = nextOffsetBuffer;
+            }
+            return out;
+        }
+
+        function enqueuePttPacket(packet) {
+            if (pttUploadQueue.length >= 4) pttUploadQueue.shift();
+            pttUploadQueue.push(packet);
+            drainPttUploadQueue();
+        }
+
+        async function drainPttUploadQueue() {
+            if (pttUploading) return;
+            pttUploading = true;
+            try {
+                while (pttUploadQueue.length > 0) {
+                    const packet = pttUploadQueue.shift();
+                    const res = await fetch('/audio/upload?codec=adpcm', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/octet-stream' },
+                        body: packet
+                    });
+                    if (!res.ok) console.error('ADPCM audio upload failed', res.status);
+                }
+            } catch (e) {
+                console.error('Failed to upload audio packet', e);
+            } finally {
+                pttUploading = false;
+            }
+        }
+
+        async function startTalking() {
+            if (isRecording) return;
+            if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                updateHttpsNotice();
+                showToast(currentHttpsPort > 0
+                    ? 'Open HTTPS link below for microphone access'
+                    : 'HTTPS server is still starting');
+                return;
+            }
+            try {
+                const targetRate = parseInt(talkRateSelect.value, 10) || 16000;
+                const blockSamples = targetRate === 8000 ? 1024 : 2048;
+                pttAccum = [];
+                pttStepIndex = 0;
+                pttUploadQueue = [];
+
+                mediaStream = await navigator.mediaDevices.getUserMedia({
+                    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+                });
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                audioContext = new AudioCtx();
+                const source = audioContext.createMediaStreamSource(mediaStream);
+                scriptProcessor = audioContext.createScriptProcessor(2048, 1, 1);
+
+                scriptProcessor.onaudioprocess = (e) => {
+                    if (!isRecording) return;
+                    const inputData = e.inputBuffer.getChannelData(0);
+                    const downsampled = downsampleFloatToInt16(inputData, audioContext.sampleRate, targetRate);
+                    for (let i = 0; i < downsampled.length; i++) pttAccum.push(downsampled[i]);
+                    while (pttAccum.length >= blockSamples) {
+                        const block = Int16Array.from(pttAccum.slice(0, blockSamples));
+                        pttAccum = pttAccum.slice(blockSamples);
+                        const encoded = encodeAdpcmPacket(block, targetRate, pttStepIndex);
+                        pttStepIndex = encoded.nextStepIndex;
+                        enqueuePttPacket(encoded.packet);
+                    }
+                };
+
+                source.connect(scriptProcessor);
+                scriptProcessor.connect(audioContext.destination);
+
+                if (listenGainNode) listenGainNode.gain.value = 0;
+
+                isRecording = true;
+                talkBtn.classList.add('active');
+                talkBtnText.textContent = 'Speaking... Release to Stop';
+                talkHintText.textContent = 'ON AIR';
+                talkHintText.style.color = '#f87171';
+            } catch (err) {
+                showToast('Microphone failed: ' + err.message);
+            }
+        }
+
+        function stopTalking() {
+            if (!isRecording) return;
+            isRecording = false;
+            talkBtn.classList.remove('active');
+            talkBtnText.textContent = 'Hold to Talk';
+            talkHintText.textContent = 'HOLD';
+            talkHintText.style.color = '#64748b';
+
+            if (listenGainNode) listenGainNode.gain.value = parseInt(volumeSlider.value, 10) / 100;
+            if (scriptProcessor) {
+                scriptProcessor.disconnect();
+                scriptProcessor = null;
+            }
+            if (mediaStream) {
+                mediaStream.getTracks().forEach(track => track.stop());
+                mediaStream = null;
+            }
+            if (audioContext) {
+                audioContext.close().catch(() => {});
+                audioContext = null;
+            }
+
+            const remaining = pttAccum;
+            pttAccum = [];
+            if (remaining.length >= 16) {
+                const targetRate = parseInt(talkRateSelect.value, 10) || 16000;
+                const encoded = encodeAdpcmPacket(Int16Array.from(remaining), targetRate, pttStepIndex);
+                pttStepIndex = encoded.nextStepIndex;
+                enqueuePttPacket(encoded.packet);
+            }
+        }
+
+        muteBtn.addEventListener('click', async () => {
+            const nextState = !isSpeakerMuted;
+            try {
+                const res = await fetch('/api/mute?state=' + encodeURIComponent(nextState), { method: 'POST' });
+                if (res.ok) {
+                    const data = await res.json();
+                    updateMuteButton(data.muted);
+                    showToast(data.muted ? 'Phone speaker muted' : 'Phone speaker unmuted');
+                }
+            } catch (e) {
+                console.error('Failed to toggle mute', e);
+            }
+        });
+
+        async function fetchStatus() {
+            try {
+                const res = await fetch('/api/status', { cache: 'no-store' });
+                if (!res.ok) return;
+                const data = await res.json();
+                if (data.authenticated_user) {
+                    authUserText.textContent = data.authenticated_user;
+                }
+                if (typeof data.speaker_muted === 'boolean') {
+                    updateMuteButton(data.speaker_muted);
+                }
+                if (typeof data.lan_mode === 'boolean') {
+                    lanBadge.textContent = data.lan_mode ? 'LAN mode' : 'Open LAN';
+                    lanBadge.className = data.lan_mode ? 'pill pill-green' : 'pill pill-amber';
+                }
+                if (data.camera) updateCameraUi(data.camera);
+                if (data.quality_preset) updateActiveQualityUi(data.quality_preset);
+                if (typeof data.https_port === 'number') {
+                    currentHttpsPort = data.https_port;
+                    updateHttpsNotice();
+                }
+                if (typeof data.active_clients_count === 'number') {
+                    clientCountText.textContent = data.active_clients_count + ' active';
+                }
+                if (data.idle_timer_paused) {
+                    idleTimerText.textContent = 'Paused';
+                    idleTimerText.style.color = '#6ee7b7';
+                } else if (typeof data.timeout_remaining_sec === 'number' && data.timeout_remaining_sec > 0) {
+                    const m = String(Math.floor(data.timeout_remaining_sec / 60)).padStart(2, '0');
+                    const s = String(data.timeout_remaining_sec % 60).padStart(2, '0');
+                    idleTimerText.textContent = m + ':' + s;
+                    idleTimerText.style.color = '#fcd34d';
+                } else {
+                    idleTimerText.textContent = 'Unlimited';
+                    idleTimerText.style.color = '#94a3b8';
+                }
+            } catch (e) {
+                console.error('Failed to fetch status', e);
+            }
+        }
+
+        async function disconnectSession(ip) {
+            try {
+                const res = await fetch('/api/sessions/disconnect?ip=' + encodeURIComponent(ip), { method: 'POST' });
+                if (res.ok) {
+                    showToast('Disconnected ' + ip);
+                    fetchSessions();
+                }
+            } catch (e) {
+                console.error('Failed to disconnect session', e);
+            }
+        }
+
+        async function fetchSessions() {
+            try {
+                const res = await fetch('/api/sessions', { cache: 'no-store' });
+                if (!res.ok) return;
+                const data = await res.json();
+                const tbody = document.getElementById('sessionsTableBody');
+                tbody.innerHTML = '';
+                const count = data ? data.length : 0;
+                sessionsCountBadge.textContent = String(count);
+                clientCountText.textContent = count + ' active';
+                if (!data || data.length === 0) {
+                    const tr = document.createElement('tr');
+                    const td = document.createElement('td');
+                    td.colSpan = 4;
+                    td.className = 'empty-state';
+                    td.textContent = 'No active client sessions';
+                    tr.appendChild(td);
+                    tbody.appendChild(tr);
+                    return;
+                }
+                data.forEach(s => {
+                    const tr = document.createElement('tr');
+
+                    const tdIp = document.createElement('td');
+                    tdIp.className = 'mono';
+                    tdIp.textContent = s.ip;
+                    tr.appendChild(tdIp);
+
+                    const tdProto = document.createElement('td');
+                    const protoPill = document.createElement('span');
+                    protoPill.className = s.protocol && s.protocol.includes('HTTPS') ? 'pill pill-green' : 'pill pill-blue';
+                    protoPill.style.padding = '2px 8px';
+                    protoPill.style.fontSize = '0.72rem';
+                    protoPill.textContent = s.protocol;
+                    tdProto.appendChild(protoPill);
+                    tr.appendChild(tdProto);
+
+                    const tdDur = document.createElement('td');
+                    tdDur.className = 'mono';
+                    tdDur.style.color = '#94a3b8';
+                    tdDur.textContent = s.duration;
+                    tr.appendChild(tdDur);
+
+                    const tdAction = document.createElement('td');
+                    tdAction.style.textAlign = 'right';
+                    const btn = document.createElement('button');
+                    btn.className = 'btn btn-red-soft btn-sm';
+                    btn.textContent = 'Disconnect';
+                    btn.addEventListener('click', () => disconnectSession(s.ip));
+                    tdAction.appendChild(btn);
+                    tr.appendChild(tdAction);
+
+                    tbody.appendChild(tr);
+                });
+            } catch (e) {
+                console.error('Failed to fetch sessions', e);
+            }
+        }
+
+        startVideoStream();
+        fetchStatus();
+        fetchSessions();
+        setInterval(() => {
+            fetchStatus();
+            fetchSessions();
+        }, 5000);
+    </script>
+</body>
+</html>
