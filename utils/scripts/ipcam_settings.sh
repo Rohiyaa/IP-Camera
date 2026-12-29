@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-COMPONENT="com.rsos.ipcamera/.ControlActivity"
+PACKAGE="com.rsos.ipcamera"
+COMPONENT="${PACKAGE}/.ControlActivity"
+INTERNAL_STATUS_FILE="/data/data/${PACKAGE}/files/status.json"
+INTERNAL_ACTION_FILE="/data/data/${PACKAGE}/files/last_action.json"
 STATUS_FILE="/sdcard/ipcam/status.json"
 ACTION_FILE="/sdcard/ipcam/last_action.json"
 
@@ -23,7 +26,8 @@ usage() {
     cat <<'EOF'
 Usage: ./ipcam_settings.sh [options]
 
-Tweaks IP Camera settings directly from Termux via Android intents.
+Tweaks IP Camera settings on a rooted device via Android intents (using su).
+Works over SSH even when Termux is in the background or the screen is off.
 Run with no flags to open an interactive settings menu.
 
 Options:
@@ -46,8 +50,73 @@ Examples:
   ./ipcam_settings.sh --camera back --quality eco
   ./ipcam_settings.sh --mute true --default-timeout 10
   ./ipcam_settings.sh --unban-all
+  ./ipcam_settings.sh --status
   ./ipcam_settings.sh --status --auth admin:admin
 EOF
+}
+
+shell_quote() {
+    local s="$1"
+    printf "'%s'" "${s//\'/\'\\\'\'}"
+}
+
+require_root() {
+    if [[ "$(id -u)" -ne 0 ]] && ! command -v su >/dev/null 2>&1; then
+        echo "Error: root ('su') is required. Run this script as root or install su." >&2
+        exit 1
+    fi
+}
+
+run_root_cmd() {
+    local cmd="$1"
+    if [[ "$(id -u)" -eq 0 ]]; then
+        /system/bin/sh -c "$cmd"
+    else
+        su -c "$cmd"
+    fi
+}
+
+run_am() {
+    local cmd='if [ -x /system/bin/am ]; then AM=/system/bin/am; else AM=am; fi; "$AM"'
+    local arg
+    for arg in "$@"; do
+        cmd+=" $(shell_quote "$arg")"
+    done
+
+    local output
+    if ! output="$(run_root_cmd "$cmd" 2>&1)"; then
+        echo "Error: am command failed:" >&2
+        echo "$output" >&2
+        exit 1
+    fi
+    if [[ "$output" == *"Error:"* || "$output" == *"Error type"* || "$output" == *"Exception"* ]]; then
+        echo "Error: am reported a failure:" >&2
+        echo "$output" >&2
+        exit 1
+    fi
+}
+
+read_app_json() {
+    local internal_file="$1"
+    local fallback_file="$2"
+    local q_internal
+    q_internal="$(shell_quote "$internal_file")"
+    if run_root_cmd "cat $q_internal" 2>/dev/null; then
+        echo
+        return 0
+    fi
+    if [[ -r "$fallback_file" ]]; then
+        cat "$fallback_file"
+        echo
+        return 0
+    fi
+    local q_fallback
+    q_fallback="$(shell_quote "$fallback_file")"
+    if run_root_cmd "cat $q_fallback" 2>/dev/null; then
+        echo
+        return 0
+    fi
+    return 1
 }
 
 validate_bool() {
@@ -60,11 +129,10 @@ validate_bool() {
 }
 
 print_status() {
-    am start -n "$COMPONENT" --es action status >/dev/null
+    run_am start -n "$COMPONENT" --es action status
     sleep 1
-    if [[ -r "$STATUS_FILE" ]]; then
-        cat "$STATUS_FILE"
-        echo
+    if status_json="$(read_app_json "$INTERNAL_STATUS_FILE" "$STATUS_FILE")"; then
+        printf '%s\n' "$status_json"
         return 0
     fi
     if [[ -n "$AUTH" ]] && command -v curl >/dev/null 2>&1; then
@@ -72,7 +140,7 @@ print_status() {
         echo
         return 0
     fi
-    echo "Status export intent sent. Scoped storage may restrict $STATUS_FILE on Android 11+."
+    echo "Status export intent sent, but status.json could not be read."
     echo "Tip: Pass --auth user:pass (while streaming) to query ${BASE_URL}/api/status."
 }
 
@@ -120,12 +188,8 @@ EOF
     esac
 }
 
-if ! command -v am >/dev/null 2>&1; then
-    echo "Error: 'am' command not found. Run this script inside Termux on Android." >&2
-    exit 1
-fi
-
 if [[ $# -eq 0 ]]; then
+    require_root
     interactive_menu
 fi
 
@@ -194,6 +258,8 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+require_root
 
 ARGS=(start -n "$COMPONENT" --es action settings)
 HAS_SETTING=false
@@ -264,11 +330,10 @@ if [[ -n "$TERMUX_ENABLED" ]]; then
 fi
 
 if [[ "$HAS_SETTING" == true ]]; then
-    am "${ARGS[@]}" >/dev/null
+    run_am "${ARGS[@]}"
     sleep 1
-    if [[ -r "$ACTION_FILE" ]]; then
-        cat "$ACTION_FILE"
-        echo
+    if action_json="$(read_app_json "$INTERNAL_ACTION_FILE" "$ACTION_FILE")"; then
+        printf '%s\n' "$action_json"
     else
         echo "Settings intent sent."
     fi

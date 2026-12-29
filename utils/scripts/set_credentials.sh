@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-COMPONENT="com.rsos.ipcamera/.ControlActivity"
+PACKAGE="com.rsos.ipcamera"
+COMPONENT="${PACKAGE}/.ControlActivity"
+INTERNAL_ACTION_FILE="/data/data/${PACKAGE}/files/last_action.json"
 ACTION_FILE="/sdcard/ipcam/last_action.json"
 
 CURRENT_PASS=""
@@ -12,7 +14,8 @@ usage() {
     cat <<'EOF'
 Usage: ./set_credentials.sh [options]
 
-Changes the IP Camera HTTP/HTTPS/RTSP username and/or password from Termux.
+Changes the IP Camera HTTP/HTTPS/RTSP username and/or password on a rooted device (via su).
+Works over SSH even when Termux is in the background or the screen is off.
 If flags are omitted, the script prompts interactively (passwords are hidden).
 
 Options:
@@ -26,6 +29,70 @@ Examples:
   ./set_credentials.sh --current admin --user camera --pass 'MyStr0ng!Pass'
   ./set_credentials.sh --current admin --pass 'OnlyNewPassword'
 EOF
+}
+
+shell_quote() {
+    local s="$1"
+    printf "'%s'" "${s//\'/\'\\\'\'}"
+}
+
+require_root() {
+    if [[ "$(id -u)" -ne 0 ]] && ! command -v su >/dev/null 2>&1; then
+        echo "Error: root ('su') is required. Run this script as root or install su." >&2
+        exit 1
+    fi
+}
+
+run_root_cmd() {
+    local cmd="$1"
+    if [[ "$(id -u)" -eq 0 ]]; then
+        /system/bin/sh -c "$cmd"
+    else
+        su -c "$cmd"
+    fi
+}
+
+run_am() {
+    local cmd='if [ -x /system/bin/am ]; then AM=/system/bin/am; else AM=am; fi; "$AM"'
+    local arg
+    for arg in "$@"; do
+        cmd+=" $(shell_quote "$arg")"
+    done
+
+    local output
+    if ! output="$(run_root_cmd "$cmd" 2>&1)"; then
+        echo "Error: am command failed:" >&2
+        echo "$output" >&2
+        exit 1
+    fi
+    if [[ "$output" == *"Error:"* || "$output" == *"Error type"* || "$output" == *"Exception"* ]]; then
+        echo "Error: am reported a failure:" >&2
+        echo "$output" >&2
+        exit 1
+    fi
+}
+
+read_app_json() {
+    local internal_file="$1"
+    local fallback_file="$2"
+    local q_internal
+    q_internal="$(shell_quote "$internal_file")"
+    if run_root_cmd "cat $q_internal" 2>/dev/null; then
+        echo
+        return 0
+    fi
+    if [[ -r "$fallback_file" ]]; then
+        cat "$fallback_file"
+        echo
+        return 0
+    fi
+    local q_fallback
+    q_fallback="$(shell_quote "$fallback_file")"
+    if run_root_cmd "cat $q_fallback" 2>/dev/null; then
+        echo
+        return 0
+    fi
+    return 1
 }
 
 while [[ $# -gt 0 ]]; do
@@ -54,10 +121,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-if ! command -v am >/dev/null 2>&1; then
-    echo "Error: 'am' command not found. Run this script inside Termux on Android." >&2
-    exit 1
-fi
+require_root
 
 if [[ -z "$CURRENT_PASS" ]]; then
     read -r -s -p "Current password: " CURRENT_PASS
@@ -96,12 +160,11 @@ if [[ -n "$NEW_PASS" ]]; then
     ARGS+=(--es password "$NEW_PASS")
 fi
 
-am "${ARGS[@]}" >/dev/null
+run_am "${ARGS[@]}"
 sleep 1
 
-if [[ -r "$ACTION_FILE" ]]; then
-    cat "$ACTION_FILE"
-    echo
+if action_json="$(read_app_json "$INTERNAL_ACTION_FILE" "$ACTION_FILE")"; then
+    printf '%s\n' "$action_json"
 else
     echo "Credential update intent sent. Check the app toast/UI to confirm."
 fi
